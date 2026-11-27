@@ -36,12 +36,11 @@ function Save_Run(run_data)
   system.save_state()
 end
 
+-- The buy screen is gone: between runs the game shows the prestige tree
+-- (prestige/prestige_screen.lua), and the main menu opens it. This one keeps
+-- its old name for "restart run", which plays the same zone again at once.
 function Start_New_Run_And_Go_To_Buy_Screen()
-  -- Common logic to start a new run and transition to buy screen
-  local new_run = Start_New_Run()
-  Save_Run(new_run)
-
-  Go_To_Buy_Screen()
+  Prestige_Start_Run()
 end
 
 -- Debug-only entry point: starts a fresh run with the debug arena as the
@@ -54,14 +53,16 @@ function Start_Debug_Run_And_Go_To_Buy_Screen()
   local new_run = Start_New_Run()
   new_run.level = DEBUG_LEVEL_NUMBER
   state.level = DEBUG_LEVEL_NUMBER
+  new_run.units = Prestige.build_units()
+  new_run.run_cores = 0
+  new_run.gold = 0
   Save_Run(new_run)
-  Go_To_Buy_Screen()
+  main:add(WorldManager'world_manager')
+  main:go_to('world_manager', new_run)
 end
 
 function Go_To_Buy_Screen()
-  local run_data = system.load_run()
-  main:add(BuyScreen'buy_screen')
-  main:go_to('buy_screen', run_data)
+  Go_To_Prestige_Screen()
 end
 
 
@@ -128,6 +129,8 @@ function Create_Blank_Save_Data()
   data.times_rerolled = 0
   data.difficulty =  'normal'
   data.perks = {}
+  data.run_cores = 0
+  data.zone = 1
   return data
 end
 

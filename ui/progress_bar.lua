@@ -39,6 +39,27 @@ end
 
 function ProgressBar:update(dt)
   self:update_game_object(dt)
+  if self.timed then self:update_countdown() end
+end
+
+-- A timed bar fills with the level's countdown (its parent is the arena),
+-- blinks in the last seconds, and shows the seconds left beside it.
+PROGRESS_BAR_WARN_SECONDS = 3
+function ProgressBar:update_countdown()
+  local sm = self.parent and self.parent.spawn_manager
+  local seg = self.segments[1]
+  if not sm or not sm.level_progress or not seg then return end
+  if sm.state ~= 'finished' and sm.state ~= 'waiting_for_clear' then
+    seg.progress = sm:level_progress() * seg.max_progress
+  end
+  self.time_left = sm.time_left and sm:time_left() or nil
+  local counting = sm.state == 'spawning' and self.time_left ~= nil
+  self.show_seconds = counting
+  if counting and self.time_left <= PROGRESS_BAR_WARN_SECONDS then
+    self.warn_color = (math.floor(self.time_left*4) % 2 == 0) and red[0] or nil
+  else
+    self.warn_color = nil
+  end
 end
 
 function ProgressBar:begin_fade_in()
@@ -57,6 +78,14 @@ function ProgressBar:draw()
       6, 6, self.bgcolor -- Use a slightly larger corner radius for the background
     )
   graphics.pop()
+
+  if self.timed and self.show_seconds and self.time_left then
+    self.label_color = self.label_color or fg[0]:clone()
+    local base = self.time_left <= PROGRESS_BAR_WARN_SECONDS and red[0] or fg[0]
+    self.label_color.r, self.label_color.g, self.label_color.b = base.r, base.g, base.b
+    self.label_color.a = math.min(1, self.bgcolor.a or 1)
+    graphics.print_centered(tostring(math.ceil(self.time_left)), pixul_font, self.x + self.shape.w/2 + 14, self.y, 0, 1, 1, nil, nil, self.label_color)
+  end
 end
 
 function ProgressBar:highest_wave_complete()
@@ -71,6 +100,7 @@ function ProgressBar:highest_wave_complete()
 end
 
 function ProgressBar:increase_with_particles(roundPower, x, y)
+  if self.timed then return end
   local seg = self.segments[self.active_wave] or self.segments[#self.segments]
   if not seg then return end
   seg:create_progress_particle(roundPower, x, y)
@@ -195,7 +225,7 @@ function ProgressBarSegment:draw()
     if progressPct > 0 then
       graphics.rectangle(
         new_center_x, self.y, width, self.shape.h, 
-        4, 4, self.segment_color
+        4, 4, (self.parent and self.parent.warn_color) or self.segment_color
       )
     end
   graphics.pop()

@@ -86,6 +86,20 @@ function Arena:create_progress_bar()
     return -- No progress bar for boss levels
   end
 
+  -- Timed levels: the bar fills with the countdown (see ProgressBar:update_countdown).
+  if self.spawn_manager and self.spawn_manager.level_seconds then
+    self.progress_bar = ProgressBar{
+      group = self.ui, parent = self, w = 300, h = 5,
+      x = gw/2, y = LEVEL_MAP_Y_POSITION, offset_x = self.offset_x, offset_y = self.offset_y,
+      progress = 0,
+      waves_power = {self.spawn_manager.level_seconds},
+      timed = true,
+      fade_in = true,
+      fade_in_duration = 2,
+    }
+    return
+  end
+
   local level_data = self.level_list and self.level_list[self.level]
   if level_data and level_data.kill_quota then
     -- Single-segment bar matching the level's continuous kill_quota. The bar
@@ -406,7 +420,19 @@ function Arena:die()
     self.t:cancel('divine_punishment')
     self.died = true
     locked_state = false
+    -- The run ends here. Its cores were banked as they were picked up;
+    -- what is still on the floor is lost.
+    local run = main.current
+    local run_zone, run_level, run_debug = 1, 1, false
+    if run then
+      run_zone, run_level = run.zone or 1, run.level or 1
+      run_debug = Prestige.is_debug(run.level)
+    end
+    local run_length = Prestige.zone_length(run_zone)
+    Prestige.bank_run(run)
+    local cores_earned = (run and run.run_cores) or 0
     system.save_run()
+    PrestigeAudio.play('death')
 
     if CrashLog and CrashLog.log_event then
       CrashLog.log_event('level_end', CrashLog.snapshot_level(self, 'loss'))
@@ -420,17 +446,29 @@ function Arena:die()
     -- trigger:tween(2, camera, {x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, r = 0}, math.linear, function() camera.x, camera.y, camera.r = gw/2 + self.offset_x, gh/2 + self.offset_y, 0 end)
     self.t:after(2, function()
       self.death_info_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, sx = 0.7, sy = 0.7, lines = {
-        {text = '[wavy_mid, fg]level reached: [wavy_mid, yellow]' .. self.level, font = fat_font, alignment = 'center'},
+        {text = run_debug and '[wavy_mid, fg]debug arena' or ('[wavy_mid, fg]zone ' .. run_zone .. ': [wavy_mid, yellow]level ' .. run_level .. '/' .. run_length), font = fat_font, alignment = 'center'},
       }}
-      self.restart_button = Button{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + 24 + self.offset_y, force_update = true, button_text = 'restart run', fg_color = 'bg10', bg_color = 'bg', action = function(b)
+      self.death_cores_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + 14 + self.offset_y, sx = 0.7, sy = 0.7, lines = {
+        {text = '[wavy_mid, fg]cores gained: [wavy_mid, yellow]+' .. cores_earned, font = fat_font, alignment = 'center'},
+      }}
+      -- Defeat leads to the prestige tree: by the button, or by itself a
+      -- few seconds later.
+      local go_to_prestige = function()
+        if self.going_to_prestige then return end
+        if not (main.current and main.current.current_arena == self) then return end
+        self.going_to_prestige = true
         self.transitioning = true
         ui_transition2:play{pitch = random:float(0.95, 1.05), volume = 0.5}
         ui_switch2:play{pitch = random:float(0.95, 1.05), volume = 0.5}
         ui_switch1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
         TransitionEffect{group = main.transitions, x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
-          Start_New_Run_And_Go_To_Buy_Screen()
-        end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']restarting...', font = pixul_font, alignment = 'center'}}, global_text_tags)}
+          Go_To_Prestige_Screen()
+        end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']prestige', font = pixul_font, alignment = 'center'}}, global_text_tags)}
+      end
+      self.restart_button = Button{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + 36 + self.offset_y, force_update = true, button_text = 'prestige', fg_color = 'bg10', bg_color = 'bg', action = function(b)
+        go_to_prestige()
       end}
+      trigger:after(4, go_to_prestige)
     end)
     return true
   end

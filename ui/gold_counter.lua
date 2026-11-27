@@ -41,21 +41,39 @@ function GoldCounter:update(dt)
     self:update_display()
   end
 
-  if self.previous_gold ~= gold then
-    self.previous_gold = gold
+  local shown = self:display_key()
+  if self.previous_shown ~= shown then
     self:update_display()
   end
 end
 
+-- There is no gold in a run any more: the counter shows where the run is in
+-- its zone and the cores it has earned so far.
+function GoldCounter:run_text()
+  local run = main and main.current
+  local zone = (run and run.zone) or 1
+  local level = (run and run.level) or 1
+  local cores = (run and run.run_cores) or 0
+  if Prestige.is_debug(level) then return '[wavy_mid, fg]debug arena' end
+  local text = '[wavy_mid, fg]zone [yellow]' .. zone .. '  [fg]level [yellow]' .. level .. '/' .. Prestige.zone_length(zone)
+  text = text .. '  [fg]cores: [yellow]+' .. cores
+  return text
+end
+
+function GoldCounter:display_key()
+  return self:run_text()
+end
+
 function GoldCounter:update_display()
-  -- Create text showing current gold
   self:hide_display()
+  local run_text = self:run_text()
+  self.previous_shown = run_text
 
   self.text = Text2{
     group = self.group, 
     x = self.x + self.offset_x, 
     y = self.y + self.offset_y, 
-    lines = {{text = '[wavy_mid, fg]gold: [yellow]' .. tostring(math.floor(gold)), font = pixul_font, alignment = 'left'}}
+    lines = {{text = run_text, font = pixul_font, alignment = 'left'}}
   }
 end
 

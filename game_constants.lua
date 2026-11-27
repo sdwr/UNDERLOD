@@ -27,6 +27,8 @@ EXPECTED_SAVE_FIELDS = {
   'times_rerolled',
   'difficulty',
   'perks',
+  'run_cores',
+  'zone',
 }
 
 USER_STATS = {}

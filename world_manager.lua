@@ -44,8 +44,10 @@ function WorldManager:on_enter(from)
     
     -- Pass save data to the arena
     if self.current_arena then
+      -- `level` stays what create_arena gave it: the arena plays the authored
+      -- level for this depth, which is not the run's depth past the last one.
       for _, field in ipairs(EXPECTED_SAVE_FIELDS) do
-        if self[field] then
+        if self[field] and field ~= 'level' then
           self.current_arena[field] = self[field]
         end
       end
@@ -112,8 +114,13 @@ end
 function WorldManager:create_arena(level, offset_x)
   local arena_class = CombatLevel
   
+  -- `level` here is the run's place in its zone. The arena plays the authored
+  -- level for that place; enemy scaling reads the zone and place from Prestige.
+  local debug = Prestige.is_debug(level)
+  Prestige.set_position(self.zone or 1, level, debug)
   local arena = arena_class{
-    level = level,
+    level = debug and level or Prestige.content_level(self.zone or 1, level),
+    depth = level,
     x = offset_x,
     offset_x = offset_x,
     offset_y = 0,
@@ -136,7 +143,8 @@ function WorldManager:create_arena(level, offset_x)
     Helper.Unit:update_unit_colors()
     Helper.Unit:all_troops_begin_suction(arena)
 
-    self.t:after(DELAY_BEFORE_SUCTION, function()
+    -- Past the first level of a run the party is pulled in without the wait.
+    self.t:after(level > 1 and PRESTIGE_LEVEL_START_DELAY or DELAY_BEFORE_SUCTION, function()
       arena.spawn_manager:change_state('suction_to_targets')
     end)
 
@@ -416,12 +424,22 @@ function WorldManager:on_exit(to)
   Helper:release()
   set_cursor_simple()
 
-  self:save_run()
+  -- A run that ended in defeat is over: it is not saved to be continued.
+  if self.current_arena and self.current_arena.died then
+    system.save_run()
+  else
+    self:save_run()
+  end
+
+  -- Cores picked up since the last save (quitting mid-level) are kept.
+  Prestige.save()
 
   if self.current_arena then
+    Clear_Core_Particles(self.current_arena)
     self.current_arena:destroy()
   end
   if self.next_arena then
+    Clear_Core_Particles(self.next_arena)
     self.next_arena:destroy()
   end
   
@@ -521,6 +539,56 @@ function WorldManager:set_perks(perks)
     self.perks_panel:set_perks(self.perks)
   end
   self:save_run()
+end
+
+-- A cleared level leads straight on to the next: no shop in between. The
+-- run ends in defeat (Arena:die) or when its zone's boss falls, and either
+-- way the prestige tree opens.
+function WorldManager:go_to_next_level()
+  if self.leaving_level then return end
+  self.leaving_level = true
+  if self.current_arena then
+    self.current_arena.transitioning = true
+  end
+
+  if Prestige.is_debug(self.level) then
+    TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
+      Go_To_Prestige_Screen()
+    end}
+    return
+  end
+
+  -- The zone's last level: the run is won, and the tree opens with the next
+  -- zone unlocked.
+  if self.level >= Prestige.zone_length(self.zone or 1) then
+    Prestige.bank_run(self)
+    TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
+      Go_To_Prestige_Screen()
+    end}
+    return
+  end
+
+  Reset_Global_Proc_List()
+  self.level = self.level + 1
+  self.run_cores = self.run_cores or 0
+  self:save_run()
+
+  -- A quick wipe with nothing written on it.
+  TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, speed = PRESTIGE_LEVEL_WIPE_SPEED, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
+    -- Through the save file, as it went when the buy screen sat between
+    -- levels: what comes back is plain data. During a level the units pick
+    -- up Color objects, which the next arena's deep copy cannot take.
+    self:save_run()
+    local run = system.load_run()
+    if not (run and run.units and #run.units > 0) then
+      run = Collect_Save_Data_From_State(self)
+      for _, unit in ipairs(run.units or {}) do unit.color = nil end
+    end
+    Kill_All_Cards()
+    camera.x, camera.y = gw/2, gh/2
+    main:add(WorldManager'world_manager')
+    main:go_to('world_manager', run)
+  end}
 end
 
 function WorldManager:transition_to_next_level_buy_screen(delay)

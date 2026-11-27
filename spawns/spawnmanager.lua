@@ -410,7 +410,7 @@ function End_Suction(arena)
 
   if arena.spawn_manager.state == 'suction_to_targets' then
     ui_switch1:play{pitch = random:float(1.1, 1.3), volume = 1}
-    arena.spawn_manager.timer = TIME_BETWEEN_WAVES
+    arena.spawn_manager.timer = (Prestige.zone_index > 1 and not Prestige.debug) and math.min(TIME_BETWEEN_WAVES, PRESTIGE_LEVEL_START_DELAY) or TIME_BETWEEN_WAVES
     arena.spawn_manager:change_state('entry_delay')
     if arena.progress_bar then
       arena.progress_bar:begin_fade_in()
@@ -642,8 +642,30 @@ function SpawnManager:init(arena)
     -- Seconds spent in the 'spawning' state; drives the opening grace window
     -- (SPAWN_DIRECTOR_OPENING_GRACE) that holds back non-swarmer slots.
     self.spawning_elapsed = 0
+    -- Non-boss levels run on a countdown (from the moment spawning starts)
+    -- instead of the kill quota. The debug arena keeps its quota.
+    if not Is_Boss_Level(arena.level) and not Prestige.debug and not Prestige.is_debug(arena.level)
+      and not (self.level_data and self.level_data.debug_spawn_queue) then
+      self.level_seconds = Prestige.level_seconds(Prestige.zone_index)
+    end
 
     self:init_spawn_pools()
+end
+
+-- How far through the level the spawn pacing is, 0 to 1: time on a timed
+-- level, kills against the quota otherwise (the debug arena).
+function SpawnManager:level_progress()
+  if self.level_seconds then
+    return math.min((self.spawning_elapsed or 0) / self.level_seconds, 1)
+  end
+  local quota = self.level_data and self.level_data.kill_quota
+  return (quota and quota > 0) and math.min((self.wave_kill_power or 0) / quota, 1) or 0
+end
+
+-- seconds left on a timed level's countdown, or nil
+function SpawnManager:time_left()
+  if not self.level_seconds then return nil end
+  return math.max(0, self.level_seconds - (self.spawning_elapsed or 0))
 end
 
 -- Builds the per-pool runtime state from level_data.spawn_config. Each pool
@@ -836,11 +858,16 @@ function SpawnManager:update(dt)
       end
       local enemies = self.arena.main:get_objects_by_classes(main.current.enemies)
       local enemies_clear = #enemies <= 0
-      -- For non-boss levels we advance the moment the kill_power target is
-      -- hit; any stragglers are wiped in the cinematic cascade below. Boss
-      -- levels have no quota so they fall through to "all dead".
+      -- Timed levels advance the moment the countdown ends (the debug arena
+      -- when its kill_power target is hit); any stragglers are wiped in the
+      -- cinematic cascade below. Boss levels fall through to "all dead".
       local quota = self.level_data and self.level_data.kill_quota
-      local done = (quota and (self.wave_kill_power or 0) >= quota) or (not quota and enemies_clear)
+      local done
+      if self.level_seconds then
+        done = self:quota_met()
+      else
+        done = (quota and (self.wave_kill_power or 0) >= quota) or (not quota and enemies_clear)
+      end
 
       if done and self.pending_spawns <= 0 then
         if self.arena and self.arena.progress_bar
@@ -861,6 +888,7 @@ function SpawnManager:update(dt)
           if e and not e.dead then
             local frac = (total > 1) and ((i - 1) / (total - 1)) or 0
             local death_time = base_delay + frac * cascade_duration
+            e.no_core_drop = true
             self.t:after(death_time, function()
               if e and not e.dead and e.die then
                 e:die()
@@ -875,7 +903,11 @@ function SpawnManager:update(dt)
     end
 end
 
+-- On a timed level: the countdown has run out. Otherwise the kill quota.
 function SpawnManager:quota_met()
+  if self.level_seconds then
+    return (self.spawning_elapsed or 0) >= self.level_seconds
+  end
   local quota = self.level_data and self.level_data.kill_quota
   if not quota then return false end
   return (self.wave_kill_power or 0) >= quota
@@ -1065,8 +1097,7 @@ function SpawnManager:tick_swarmer_lane(dt, counts)
     return
   end
 
-  local quota = self.level_data and self.level_data.kill_quota
-  local progress = (quota and quota > 0) and math.min((self.wave_kill_power or 0) / quota, 1) or 0
+  local progress = self:level_progress()
   local ramp = d.ramp_from + (d.ramp_to - d.ramp_from) * progress
 
   local sp = math.max(1, d.setpoints['swarmer'] * ramp)
@@ -1139,9 +1170,8 @@ function SpawnManager:tick_spawn_director(dt, counts)
     return
   end
 
-  -- Ramp setpoints by kill-quota progress.
-  local quota = self.level_data and self.level_data.kill_quota
-  local progress = (quota and quota > 0) and math.min((self.wave_kill_power or 0) / quota, 1) or 0
+  -- Ramp setpoints by level progress (time, or kills in the debug arena).
+  local progress = self:level_progress()
   local ramp = d.ramp_from + (d.ramp_to - d.ramp_from) * progress
 
   -- Per-slot weights: fractional deficit below setpoint, zero at or above it.
@@ -1223,8 +1253,7 @@ end
 -- 30%). Each fires once. Shared by the director and legacy spawn paths.
 function SpawnManager:tick_special_events(counts)
   if #self.special_events == 0 then return end
-  local quota = self.level_data and self.level_data.kill_quota
-  local progress = (quota and quota > 0) and ((self.wave_kill_power or 0) / quota) or 0
+  local progress = self:level_progress()
   for _, ev in ipairs(self.special_events) do
     -- Scheduled beats bypass the specials cap: a moment authored for `at` should
     -- arrive on time, not drift to whenever the field happens to have room.

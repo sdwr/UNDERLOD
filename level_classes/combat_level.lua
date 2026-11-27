@@ -33,14 +33,14 @@ function CombatLevel:level_clear()
   spawn_mark2:play{pitch = 1, volume = 0.8}
   Helper.Unit:update_units_with_combat_data(self)
   if ReplayRecorder then
-    ReplayRecorder.finalize(self, (self.level >= NUMBER_OF_ROUNDS) and 'run_complete' or 'win')
+    ReplayRecorder.finalize(self, 'win')
   end
 
   -- Win bookkeeping. This used to live in BaseLevel:quit(), which the
   -- level_clear flow never calls (dead door-era path) — so wins were never
   -- telemetered and boss-defeat stats never counted. The final level skips
   -- the 'win' event because on_run_complete logs 'run_complete' for it.
-  if CrashLog and CrashLog.log_event and self.level < NUMBER_OF_ROUNDS then
+  if CrashLog and CrashLog.log_event then
     CrashLog.log_event('level_end', CrashLog.snapshot_level(self, 'win', {
       boss = Is_Boss_Level and Is_Boss_Level(self.level) or false,
     }))
@@ -65,13 +65,32 @@ function CombatLevel:level_clear()
   -- End-of-round payout (flat round gold, boss gold, interest, treasury,
   -- pickups). gain_gold was previously only reachable through the dead
   -- door-era quit() path, so none of these ever paid out in this flow.
-  self:gain_gold(2)
+  -- (Gold is gone with the shop. Surviving the level pays a flat bonus in
+  -- cores, every time; the rest comes from the particles picked up.)
+  local award = Prestige.level_cleared(main.current)
+  main.current:save_run()
+  PrestigeAudio.play('level')
+  -- One short line at most: the level moves on at once.
+  local line
+  local bonus = award.bonus or 0
+  local bonus_text = '+' .. bonus .. (bonus == 1 and ' core' or ' cores')
+  if award.zone_done then
+    line = 'zone ' .. award.zone .. ' cleared  ' .. bonus_text
+  elseif bonus > 0 then
+    line = bonus_text
+  end
+  if line then
+    self.level_clear_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 - 32 + self.offset_y, lines = {
+      {text = '[wavy_mid, yellow]' .. line, font = fat_font, alignment = 'center'},
+    }}
+  end
 
   -- Wait until every enemy from the staggered death cascade (scheduled by
   -- SpawnManager — LEVEL_CLEAR_KILL_DELAY + per-enemy offsets) has actually
-  -- died before transitioning. Poll every 0.1s, then hold the original
-  -- transition_delay as a post-cascade beat for the wipe/flash to settle.
-  local transition_delay = LEVEL_CLEAR_TRANSITION_DELAY or 2.5
+  -- died before transitioning. Poll every 0.1s, then hold the pickup window:
+  -- the party can still walk over core particles. When it closes whatever
+  -- is left on the floor is lost.
+  local transition_delay = PRESTIGE_PICKUP_WINDOW or LEVEL_CLEAR_TRANSITION_DELAY or 0.25
   local poll_id = 'level_clear_wait_for_enemies'
   self.t:every(0.1, function()
     local enemies = self.main:get_objects_by_classes(main.current.enemies) or {}
@@ -80,13 +99,13 @@ function CombatLevel:level_clear()
       self.t:after(transition_delay, function()
         -- Belt and braces: never transition a dead run.
         if self.died then return end
+        if Clear_Core_Particles then Clear_Core_Particles(self) end
+        Prestige.save()
         -- Last level: show the run-complete screen instead of transitioning
         -- to a buy screen that doesn't exist.
-        if self.level >= NUMBER_OF_ROUNDS then
-          self:on_run_complete()
-        else
-          main.current:transition_to_next_level_buy_screen(0)
-        end
+        -- No shop: straight on to the next level, or out to the tree if
+        -- that was the zone's boss.
+        main.current:go_to_next_level()
       end)
     end
   end, nil, nil, poll_id)

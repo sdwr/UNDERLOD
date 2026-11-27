@@ -535,6 +535,8 @@ function ItemPart:sellItem(xp_unit)
   --add that back when there are consumables or sell effects
 
   local item = self.parent.unit.items[self.i]
+  -- What the prestige tree gave is handed back on the tree, not sold for xp.
+  if item and item.prestige then return end
   if item then
     if item.consumable then
       spawn_mark2:play{pitch = random:float(0.8, 1.2), volume = 1}

@@ -109,18 +109,22 @@ function MainMenu:on_enter(from)
         current_new_game_plus = run.current_new_game_plus or current_new_game_plus or 0
         Helper.Unit.team_saves = run.team_saves or {{}, {}, {}, {}}
         system.save_state()
-        main:add(BuyScreen'buy_screen')
-
         run_time = run.time or 0
         locked_state = run.locked_state
 
         --need to increment loop for NG+ ?
-        main:go_to('buy_screen', run)
+        -- A saved run resumes at the start of the level it had reached.
+        if run.level and run.units and #run.units > 0 then
+          main:add(WorldManager'world_manager')
+          main:go_to('world_manager', run)
+        else
+          Go_To_Prestige_Screen()
+        end
       end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']starting...', font = pixul_font, alignment = 'center'}}, global_text_tags)}
     end}
   end
   --start new game
-  self.new_game_label = Text({{text = '[wavy_mid, bg10]new game:', font = pixul_font, alignment = 'left'}}, global_text_tags)
+  self.new_game_label = Text({{text = '[wavy_mid, bg10]new run:', font = pixul_font, alignment = 'left'}}, global_text_tags)
 
   self.arena_run_button_normal = Button{group = self.main_ui, x = 110, y = gh/2 - 10, force_update = true, button_text = 'normal', fg_color = 'bg10', bg_color = 'bg', action = function(b)
     state.difficulty = 'normal'
@@ -129,8 +133,9 @@ function MainMenu:on_enter(from)
     ui_switch1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
     TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
       self.transitioning = true
-      Start_New_Run_And_Go_To_Buy_Screen()
-    end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']starting...', font = pixul_font, alignment = 'center'}}, global_text_tags)}
+      -- The game starts on the tree: pick a zone there and begin.
+      Go_To_Prestige_Screen()
+    end}
   end}
 
   -- NG+ selector (replaces the old 'hard' button). Plays at the currently
@@ -230,6 +235,33 @@ function MainMenu:on_enter(from)
   end}
 
   -- hide for now (achievement test button)
+  -- Wipes progress: cores, the prestige tree, zone records and any run in
+  -- progress. Held, not clicked, so it cannot be done by accident. Settings,
+  -- stats and achievements stay.
+  self.reset_save_button = Button{group = self.main_ui, x = 198, y = gh/2 + 100, force_update = true, button_text = 'reset save (hold)', fg_color = 'bg10', bg_color = 'bg', hold_button = 1, action = function(b)
+    Prestige.reset()
+    system.save_run()
+    if self.arena_continue_button then
+      self.arena_continue_button.dead = true
+      self.arena_continue_button = nil
+    end
+    error1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
+    if not self.reset_save_info then
+      self.reset_save_info = InfoText{group = self.ui}
+    end
+    self.reset_save_info:activate({
+      {text = '[fg]save reset', font = pixul_font, alignment = 'center'},
+    }, nil, nil, nil, nil, 16, 4, nil, 2)
+    self.reset_save_info.x, self.reset_save_info.y = gw/2, gh/2 + 10
+    self.t:after(2, function()
+      if self.reset_save_info then
+        self.reset_save_info:deactivate()
+        self.reset_save_info.dead = true
+        self.reset_save_info = nil
+      end
+    end, 'reset_save_info')
+  end}
+
   -- self.unlock_button = Button{group = self.main_ui, x = 40, y = gh/2  + 100, force_update = true, button_text ='unlock', fg_color = 'bg10', bg_color='bg', action = function(b)
     
   --   Unlock_Achievement('heatingup')

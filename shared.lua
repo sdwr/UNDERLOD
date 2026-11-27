@@ -510,20 +510,22 @@ function TransitionEffect:init(args)
   self:init_game_object(args)
   self.rs = 0
   self.text_sx, self.text_sy = 0, 0
-  self.t:after(0.25, function()
+  -- `speed` shortens every step of the wipe: 2 is twice as fast.
+  local k = 1 / (args.speed or 1)
+  self.t:after(0.25*k, function()
     IN_TRANSITION = true
-    self.t:after(0.1, function()
-      self.t:tween(0.1, self, {text_sx = 1, text_sy = 1}, math.cubic_in_out)
+    self.t:after(0.1*k, function()
+      self.t:tween(0.1*k, self, {text_sx = 1, text_sy = 1}, math.cubic_in_out)
     end)
-    self.t:tween(0.6, self, {rs = 1.2*gw}, math.linear, function()
+    self.t:tween(0.6*k, self, {rs = 1.2*gw}, math.linear, function()
       if self.transition_action then self:transition_action(unpack(self.transition_action_args or {})) end
-      self.t:after(0.3, function()
+      self.t:after(0.3*k, function()
         self.x, self.y = gw/2, gh/2
-        self.t:after(0.6, function() self.t:tween(0.05, self, {text_sx = 0, text_sy = 0}, math.cubic_in_out) end)
+        self.t:after(0.6*k, function() self.t:tween(0.05, self, {text_sx = 0, text_sy = 0}, math.cubic_in_out) end)
         if not args.dont_tween_out then
-          self.t:tween(0.6, self, {rs = 0}, math.linear, function() self.text = nil; self.dead = true end)
+          self.t:tween(0.6*k, self, {rs = 0}, math.linear, function() self.text = nil; self.dead = true end)
         else
-          self.t:after(0.6, function() self.text = nil; self.dead = true end)
+          self.t:after(0.6*k, function() self.text = nil; self.dead = true end)
         end
       end)
     end)

@@ -777,6 +777,7 @@ function Enemy:die()
     self._counted_for_quota = true
     sm:on_enemy_removed(self)
   end
+  if Spawn_Core_Drops then Spawn_Core_Drops(self) end
   _G[random:table{'enemy_die1', 'enemy_die2'}]:play{pitch = random:float(0.6, 0.8), volume = 0.25}
 
   -- Add progress to wave progress bar
