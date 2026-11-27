@@ -20,7 +20,7 @@ after its manual queue is exhausted and the field is cleared.
 ```lua
 [3] = {
   spawn_director = {
-    length = 30,                              -- seconds
+    length = 37.5,                              -- seconds
     swarmer = { cap = 14, total = 75 },       -- alive ceiling, roster
     timeline = { small_archer = 5 },          -- specials: totals only
     clustered_only = true,                    -- optional
@@ -30,7 +30,7 @@ after its manual queue is exhausted and the field is cleared.
 },
 ```
 
-- `length` — seconds over which the roster is released. The level usually
+- `length` — simulation seconds over which the roster is released. The level usually
   runs longer than this: leftover swarmers spill afterward, and the player
   still has to clear the field.
 - `swarmer.cap` / `swarmer.total` — at most `cap` swarmers alive (ramped, see
@@ -64,16 +64,25 @@ gold-per-kill denominator) now.
   clock, so the standing swarm grows about 50% over a level. Per-level
   `ramp = {from=, to=}` overrides.
 
-Rates with current rosters (opening burst excluded):
+Combat runs at 80% speed (COMBAT_SPEED), including projectiles, attack
+clocks, physics, and spawning. UI and transitions retain normal speed.
+Enemy HP is 25% higher; damage per hit is unchanged. Troop base movement
+is 64 (51.2 pixels per real second during combat), making covering separate
+approaches more useful than shuttling the entire army between them.
+Roster release lengths are 25% longer to compensate for higher durability.
+
+Rates below use simulation seconds (opening burst excluded). Divide lengths
+by 0.8 for real seconds; multiply rates by 0.8. L1 releases over 31.25 real
+seconds, before any spillover and cleanup:
 
 | level | cap | total | length | drip after opening |
 |---|---|---|---|---|
-| L1 | 15 | 45 | 20s | 1.5/s — a 5-clump every 3.3s |
-| L2 | 15 | 55 | 25s | 1.6/s — every 3s |
-| L3 | 14 | 75 | 30s | 2.0/s — every 2.5s |
-| L4 | 22 | 70 | 35s | 1.4/s — every 3.6s |
-| L5 | 22 | 80 | 40s | 1.45/s — every 3.4s |
-| L7-10 | 22-26 | 90-120 | 45-60s | 1.4-1.7/s — every 3-3.5s |
+| L1 | 15 | 45 | 25s | 1.20/s |
+| L2 | 15 | 55 | 31.25s | 1.28/s |
+| L3 | 14 | 75 | 37.5s | 1.63/s |
+| L4 | 22 | 70 | 43.75s | 1.10/s |
+| L5 | 22 | 80 | 50s | 1.16/s |
+| L7-10 | 22-26 | 90-120 | 56.25-75s | 1.09-1.32/s |
 
 A player who clears fast sees a thinner field between clumps; a slow player
 sits at cap and the bank spills at the end. Either way the count is fixed.

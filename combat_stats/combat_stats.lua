@@ -16,7 +16,9 @@ TROOP_HP = 100
 LEVEL_ORB_HP = 100
 TROOP_DAMAGE = 5.5
 -- Troop top speed; the follow acceleration ramp still controls takeoff.
-TROOP_MS = 80
+TROOP_MS = 64
+-- More time to react and commit damage without increasing incoming hit damage.
+ENEMY_HP_MULTIPLIER = 1.25
 -- Legacy constants (will be replaced)
 TROOP_BASE_COOLDOWN = 1.25
 TROOP_SWORDSMAN_BASE_COOLDOWN = 0.8
@@ -761,16 +763,16 @@ unit_stat_multipliers = {
 }
 
 enemy_type_to_stats = {
-    -- 20.25 HP at L1: four unupgraded Marine hits at 6.6 damage after armor.
+    -- 25.3125 HP at L1: four unupgraded Marine hits at 6.6 damage after armor.
     ['swarmer'] = { dmg = 0.5, hp = 0.45, mvspd = 0.416},
     ['hunter_swarmer'] = { dmg = 0.6, hp = 1.4, mvspd = 0.88 },
-    -- Tank: a slow siege body. 537.6 HP at L1 and 8 base movement speed.
+    -- Tank: a slow siege body. 369.6 HP at L1 and 8 base movement speed.
     -- Full knockback immunity is set via `knockback_immune` in tank.lua's
     -- init_enemy (knockback_resistance caps at 0.8 so a flag is required).
-    ['tank'] = { dmg = 1, hp = 1.92, mvspd = 0.4 },
+    ['tank'] = { dmg = 1, hp = 1.056, mvspd = 0.4 },
 
     -- Small archer: squishy ranged poke. special_enemy base scaled way down.
-    -- hp 0.35 => 98 HP before level scaling.
+    -- hp 0.35 => 122.5 HP before level scaling.
     ['small_archer'] = { dmg = 0.5, hp = 0.35, mvspd = 1.15 },
 
     ['seeker'] = { dmg = 0.25, mvspd = 0.7 },
@@ -780,7 +782,7 @@ enemy_type_to_stats = {
     ['slime'] = { dmg = 1, mvspd = 0.7, hp = 1.4 },
     ['sniper'] = { dmg = 1, mvspd = 1, hp = 1 },
     ['orb'] = { dmg = 1, mvspd = 0.8, hp = 1.8 },
-    -- Pulsar: miniboss-style special with 537.6 base HP,
+    -- Pulsar: miniboss-style special with 672 base HP,
     -- brisk walk-on to a nearby park point, then a stationary compass turret
     -- (body goes static once parked).
     ['pulsar'] = { dmg = 1, mvspd = 0.8, hp = 1.92 },
@@ -972,6 +974,12 @@ _set_unit_base_stats = function(unit)
         unit.base_hp = unit.base_hp * boss_hp_mult
 
         unit.baseline_hp = unit.base_hp
+    end
+
+    -- Include hostile critters, but keep player summons and troop HP unchanged.
+    if (unit.isEnemy or unit.faction == 'enemy') and unit.base_hp then
+      unit.base_hp = unit.base_hp * ENEMY_HP_MULTIPLIER
+      unit.baseline_hp = unit.base_hp
     end
 
     -- NG+ scaling for enemies: baked into the base so calculate_stats and

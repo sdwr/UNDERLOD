@@ -1,3 +1,6 @@
+-- Combat simulation runs slower; menus and transitions retain their normal pace.
+COMBAT_SPEED = 0.8
+
 --debug constants
 DEBUG_PROCS = false
 DEBUG_SPELLS = false

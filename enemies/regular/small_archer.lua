@@ -104,9 +104,9 @@ fns['init_enemy'] = function(self)
 
   local shoot = {
     name = 'shoot',
-    viable = function() return self:get_random_object_in_shape(self.attack_sensor, main.current.friendlies) end,
+    viable = function() return Helper.Target:get_closest_troop(self, self.attack_range) end,
     oncast = function()
-      self.target = self:get_random_object_in_shape(self.attack_sensor, main.current.friendlies)
+      self.target = Helper.Target:get_closest_troop(self, self.attack_range)
     end,
     cancel_on_range = false,
     instantspell = true,

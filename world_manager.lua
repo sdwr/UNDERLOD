@@ -273,16 +273,20 @@ function WorldManager:update(dt)
   end
   
   if not self.paused then
-  -- Update Helper system for input handling and troop movement
-    Helper:update(dt*slow_amount)
-    
-    LevelManager.update(dt)
+    local arena = self.current_arena
+    local combat_active = arena and arena.spawn_manager
+      and ARENA_COMBAT_STATES[arena.spawn_manager.state]
+      and not arena.died and not arena.won and not self.transitioning
+    local simulation_dt = dt * slow_amount * (combat_active and COMBAT_SPEED or 1)
+    -- Keep shared spell/cooldown clocks, movement, and physics in sync.
+    Helper:update(simulation_dt)
+    LevelManager.update(simulation_dt)
     
     if self.current_arena then
-      self.current_arena:update(dt*slow_amount)
+      self.current_arena:update(simulation_dt)
     end
     if self.next_arena then
-      self.next_arena:update(dt*slow_amount)
+      self.next_arena:update(simulation_dt)
     end
     
     if self.transitioning then

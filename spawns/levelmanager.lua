@@ -26,7 +26,8 @@ function Record_Boss_Defeated(level)
 end
 
 -- Per-level spawn config. Campaign levels use spawn_director:
---   length   - seconds over which the level's roster is released.
+--   length   - simulation seconds over which the level's roster is released.
+--              Extended 25% to match the extra enemy durability.
 --   swarmer  - {cap, total}: at most `cap` alive (ramped 0.8x -> 1.2x over
 --              length); `total` spawn over the level. Opens with a burst to
 --              cap, then an even drip; leftovers spill after length as the
@@ -53,14 +54,14 @@ LEVEL_SPAWN_POOLS = {
   -- Swarmers only: L1 is the pure clump-fighting tutorial.
   [1] = {
     spawn_director = {
-      length = 20,
+      length = 25,
       swarmer = { cap = 15, total = 45 },
     },
   },
   -- Introduce two tanks alongside swarmers; archers begin on level 3.
   [2] = {
     spawn_director = {
-      length = 25,
+      length = 31.25,
       swarmer = { cap = 15, total = 55 },
       timeline = { tank = 2 },
     },
@@ -69,7 +70,7 @@ LEVEL_SPAWN_POOLS = {
   -- hostile.
   [3] = {
     spawn_director = {
-      length = 30,
+      length = 37.5,
       swarmer = { cap = 14, total = 75 },
       timeline = { small_archer = 5 },
       clustered_only = true,
@@ -77,7 +78,7 @@ LEVEL_SPAWN_POOLS = {
   },
   [4] = {
     spawn_director = {
-      length = 35,
+      length = 43.75,
       swarmer = { cap = 22, total = 70 },
       timeline = { tank = 2, small_archer = 4, dart = 2 },
       -- Keep the occasional laser; mortars first appear in T2 on level 7.
@@ -86,7 +87,7 @@ LEVEL_SPAWN_POOLS = {
   },
   [5] = {
     spawn_director = {
-      length = 40,
+      length = 50,
       swarmer = { cap = 22, total = 80 },
       timeline = { tank = 3, small_archer = 5, dart = 3 },
     },
@@ -100,7 +101,7 @@ LEVEL_SPAWN_POOLS = {
 --   movement through the shell pattern. One spawner parks and releases mini swarms.
 LEVEL_SPAWN_POOLS[7] = {
   spawn_director = {
-    length = 45,
+    length = 56.25,
     swarmer = { cap = 26, total = 100 },
     timeline = { tank = 4, small_archer = 4, dart = 3, mortar = 2, spawner = 1 },
   },
@@ -109,7 +110,7 @@ LEVEL_SPAWN_POOLS[7] = {
 --   thing to watch; archers and darts punish standing still to dodge it.
 LEVEL_SPAWN_POOLS[8] = {
   spawn_director = {
-    length = 50,
+    length = 62.5,
     swarmer = { cap = 22, total = 90 },
     timeline = { laser = 2, small_archer = 4, dart = 4, tank = 2 },
   },
@@ -118,7 +119,7 @@ LEVEL_SPAWN_POOLS[8] = {
 --   shots while darts keep the edges hostile.
 LEVEL_SPAWN_POOLS[9] = {
   spawn_director = {
-    length = 55,
+    length = 68.75,
     swarmer = { cap = 26, total = 110 },
     timeline = { roach = { total = 6, group = 2 }, tank = 3, dart = 4 },
   },
@@ -126,7 +127,7 @@ LEVEL_SPAWN_POOLS[9] = {
 -- L10 Combined arms: everything, densest swarm, before heigan.
 LEVEL_SPAWN_POOLS[10] = {
   spawn_director = {
-    length = 60,
+    length = 75,
     swarmer = { cap = 26, total = 120 },
     timeline = {
       laser = 2, mortar = 2, spawner = 1, roach = { total = 6, group = 2 },
