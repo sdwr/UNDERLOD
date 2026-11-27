@@ -12,6 +12,8 @@ function Mortar_Spell:init(args)
 
   self.damage = get_dmg_value(self.damage)
   self.rs = self.rs or 25
+  -- Shells land within a square of +-target_offset around the target.
+  self.target_offset = self.target_offset or 10
 
   --memory
   self.next_shot = 0.2
@@ -20,6 +22,9 @@ end
 
 function Mortar_Spell:update(dt)
   Mortar_Spell.super.update(self, dt)
+  if self.dead then return end
+  -- A dead caster fires no further shells; shells already in the air land.
+  if not self.unit or self.unit.dead then self:die() return end
   self.next_shot = self.next_shot - dt
   if self.next_shot <= 0 then
     self.next_shot = self.shot_interval
@@ -36,15 +41,45 @@ function Mortar_Spell:fire()
   self.shots_left = self.shots_left - 1
   if self.shots_left <= 0 then self:die() end
 
+  if not self.unit or self.unit.dead then return end
   local target = self.target
-  if not target then return end
+  if not target or target.dead then
+    target = Helper.Target:get_random_enemy(self.unit)
+    self.target = target
+  end
+  if not target or target.dead then return end
   cannoneer1:play{pitch = random:float(0.95, 1.05), volume = 0.9}
+
+  -- Arcing 3D shell only when a shell_style is asked for (Stompy's rocks);
+  -- every other mortar user keeps the flat ground Stomp.
+  if self.shell_style then
+    local target_x = target.x + random:float(-self.target_offset, self.target_offset)
+    local target_y = target.y + random:float(-self.target_offset, self.target_offset)
+    local facing = self.unit.r or 0
+    MortarShell{
+      group = main.current.main,
+      unit = self.unit,
+      team = "enemy",
+      x = target_x,
+      y = target_y,
+      shell_style = self.shell_style,
+      source_x = self.unit.x + 12 * math.cos(facing),
+      source_y = self.unit.y + 12 * math.sin(facing),
+      rs = self.rs,
+      chargeTime = 1.5,
+      knockback = self.knockback,
+      color = self.color,
+      damage = self.damage,
+      level = self.level,
+    }
+    return
+  end
 
   Stomp{
     group = main.current.main,
     unit = self.unit,
     team = "enemy",
-    target_offset = 10,
+    target_offset = self.target_offset,
     target = target,
     rs = self.rs,
     chargeTime = 1.5,

@@ -1353,7 +1353,7 @@ function Proc_Radiance:init(args)
   self.color = self.data.color or red[0]:clone()
   self.color.a = 0.0
   self.radius = self.data.radius or 85
-  self.damage = self.data.damage or 12
+  self.damage = (self.data.damage or 12) * (PRESTIGE_FIXED_DAMAGE or 1)
 
   if self.unit then
     self.damage_aura = self:create_damage_aura()
@@ -1460,7 +1460,7 @@ function Proc_LightningBall:init(args)
 
   --define the proc's vars
   self.chance_to_proc = self.data.chance_to_proc or 0.2
-  self.damage = self.data.damage or 10
+  self.damage = (self.data.damage or 10) * (PRESTIGE_FIXED_DAMAGE or 1)
   self.color = self.data.color or yellow[0]
 end
 
@@ -1732,7 +1732,7 @@ function Proc_Meteor:init(args)
   self.target_offset = self.data.target_offset or 8
   self.radius = self.data.radius or 18
   self.color = self.data.color or red[0]
-  self.damage = self.data.damage or 30
+  self.damage = (self.data.damage or 30) * (PRESTIGE_FIXED_DAMAGE or 1)
 
   self.charge_time = self.data.charge_time or 0.25
 

@@ -77,14 +77,37 @@ s makes sweep spell
 There is no shop. The game is a row of zones: a handful of levels with a boss
 at the end. A run starts at a zone's first level and plays level after level
 until the party dies or the boss falls, and then the prestige tree opens.
-Each non-boss level is a countdown (20s, 2s longer each level into the zone);
-the boss level ends with the boss. Killed enemies drop core particles that a
-troop picks up by walking near them, worth more in later zones, and surviving
-a level pays a flat bonus (double for the boss). There is a short pickup window
-after each level; what is left on the floor is lost. Cores are paid every
+Killed enemies drop core particles that a troop picks up by walking near
+them, worth more in later zones. Each non-boss level is a race against a
+countdown (20s, 2s longer each level into the zone): collect the level's quota
+of cores before it runs out and the next level starts in the same arena with
+the countdown full again; run out of time and the run ends. The boss level has
+no countdown and ends with the boss. Clearing a level pays a flat bonus (double
+for the boss), and there is a short pickup window after each level; what is
+left on the floor is lost. Cores are paid every
 run, so any open zone can be farmed; clearing a zone opens the next. The tree
 is the only source of power (units, unit levels and set pieces, one branch per
 unit) and can be respecced freely between runs.
+
+A new save loses on level 1: enemies have ten times their authored hp
+(`PRESTIGE_ENEMY_HP`; three times on a boss level, `PRESTIGE_BOSS_LEVEL_HP`),
+so three bare archers cannot kill a quota of swarmers before the countdown
+ends. The tree's first node, in its middle, is Double damage
+(`PRESTIGE_GATE_DAMAGE`, `PRESTIGE_GATE_PRICE`: 3 cores, what that first lost
+level pays). Nothing else in the tree is shown or sold until it is held, and
+it is never handed back.
+
+Every level after that is meant to be a wall the tree breaks one or two nodes
+at a time. Enemy hp climbs 1.5 times a level inside a zone
+(`PRESTIGE_LEVEL_HP_GROWTH`) and 7 times at each new zone
+(`PRESTIGE_ZONE_HP_STEP`), so with the quota growing as well each level asks
+for 1.6 to 1.8 times the killing of the one before. The nodes are sized to
+match: each piece of an arm multiplies what its unit does by 1.3 to 1.5
+(`PRESTIGE_SET_PIECES` replaces the shop's set numbers: Power is +50%, +75%,
++125% damage), a unit level is two more troops (`PRESTIGE_TROOPS`), and the
+rare nodes that deal a fixed amount of damage deal eight times it
+(`PRESTIGE_FIXED_DAMAGE`). Every node after the first costs 8 to 10 cores
+(`PRESTIGE_PRICE`; `PRESTIGE_PRICE_SCALE` moves every price at once).
 
 - `prestige/prestige.lua`: the tree, prices, zones, drops, the survival bonus
   and the difficulty curve. The tuning constants are at the top

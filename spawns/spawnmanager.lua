@@ -647,6 +647,10 @@ function SpawnManager:init(arena)
     if not Is_Boss_Level(arena.level) and not Prestige.debug and not Prestige.is_debug(arena.level)
       and not (self.level_data and self.level_data.debug_spawn_queue) then
       self.level_seconds = Prestige.level_seconds(Prestige.zone_index)
+      -- The level is won by collecting this many cores before the countdown
+      -- ends; if it ends first the run is over.
+      self.core_quota = Prestige.level_core_quota(Prestige.zone, Prestige.zone_index)
+      arena.level_cores = 0
     end
 
     self:init_spawn_pools()
@@ -660,6 +664,11 @@ function SpawnManager:level_progress()
   end
   local quota = self.level_data and self.level_data.kill_quota
   return (quota and quota > 0) and math.min((self.wave_kill_power or 0) / quota, 1) or 0
+end
+
+-- a timed level's countdown has run out
+function SpawnManager:out_of_time()
+  return self.level_seconds ~= nil and (self.spawning_elapsed or 0) >= self.level_seconds
 end
 
 -- seconds left on a timed level's countdown, or nil
@@ -837,8 +846,13 @@ function SpawnManager:update(dt)
     if self.state == 'spawning' then
       self.spawning_elapsed = (self.spawning_elapsed or 0) + dt
       self:tick_spawn_pools(dt)
-      if self:quota_met() and self.pending_spawns <= 0 then
-        self:change_state('waiting_for_clear')
+      if self:quota_met() then
+        if self.pending_spawns <= 0 then self:change_state('waiting_for_clear') end
+      elseif self:out_of_time() then
+        -- The countdown ran out with the quota unmet: the run ends here.
+        self:change_state('finished')
+        self.arena:die('out_of_time')
+        return
       end
     end
 
@@ -903,10 +917,11 @@ function SpawnManager:update(dt)
     end
 end
 
--- On a timed level: the countdown has run out. Otherwise the kill quota.
+-- On a timed level: enough cores have been collected. Otherwise (the debug
+-- arena) the kill quota.
 function SpawnManager:quota_met()
   if self.level_seconds then
-    return (self.spawning_elapsed or 0) >= self.level_seconds
+    return (self.arena.level_cores or 0) >= (self.core_quota or 0)
   end
   local quota = self.level_data and self.level_data.kill_quota
   if not quota then return false end

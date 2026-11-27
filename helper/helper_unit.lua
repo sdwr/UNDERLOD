@@ -183,9 +183,19 @@ function Helper.Unit:cast_off_cooldown(unit)
     return unit.attack_cooldown_timer <= 0
 end
 
+-- The close-range attack speed is a prestige node (Point blank, on the
+-- Archer's branch): only troops that have it read the party's distance
+-- multiplier. For everyone else it is 1.
+function Helper.Unit:distance_multiplier_for(unit)
+    if unit and unit.close_range_haste then
+        return Helper.Unit.closest_enemy_distance_multiplier or 1
+    end
+    return 1
+end
+
 function Helper.Unit:cast_off_cooldown_distance_multiplier(unit, target)
     if target.x and target.y then
-        local distance_multiplier = Helper.Unit.closest_enemy_distance_multiplier or 1
+        local distance_multiplier = Helper.Unit:distance_multiplier_for(unit)
 
         local adjusted_cooldown = unit.attack_cooldown * distance_multiplier
 
@@ -603,8 +613,16 @@ end
 function Helper.Unit:create_distance_tier_effects(tier)
     local troops = self:get_all_troops()
     for _, troop in ipairs(troops) do
-        troop:create_distance_tier_effect(tier)
+        if troop.close_range_haste then troop:create_distance_tier_effect(tier) end
     end
+end
+
+-- true while a living troop has the close-range attack speed
+function Helper.Unit:any_troop_has_close_range_haste()
+    for _, troop in ipairs(self:get_all_troops()) do
+        if troop and not troop.dead and troop.close_range_haste then return true end
+    end
+    return false
 end
     
 
@@ -612,7 +630,10 @@ function Helper.Unit:update_enemy_distance_tier()
     self.last_closest_enemy_distance_tier = self.closest_enemy_distance_tier or 999
     self.closest_enemy_distance_tier = get_distance_effect_tier(self.closest_enemy_distance)
 
-    if self.closest_enemy_distance_tier and self.closest_enemy_distance_tier < self.last_closest_enemy_distance_tier then            --play tier effects
+    -- the tier's sound and effects belong to the close-range attack speed:
+    -- nothing plays unless a troop has it
+    if self.closest_enemy_distance_tier and self.closest_enemy_distance_tier < self.last_closest_enemy_distance_tier
+        and self:any_troop_has_close_range_haste() then            --play tier effects
         if not self.tier_effect_debounce then
             self.tier_effect_debounce = {
                 [1] = 0,

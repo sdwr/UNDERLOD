@@ -143,7 +143,8 @@ local function click(id)
 end
 
 -- a new save: the archer alone, the rest coming up with the ripple
-Prestige.data().cores = 80
+local start_cores = PRESTIGE_GATE_PRICE + Prestige.NODE['archer_a1'].cost + Prestige.NODE['archer_a2'].cost + 5
+Prestige.data().cores = start_cores
 screen:on_enter()
 IN_TRANSITION = true
 frame(30)
@@ -155,7 +156,16 @@ check(pointer_shown == true, 'the system pointer is shown over the page')
 frame(20)
 check(screen:node_alpha('archer') == 0, 'dark at first')
 frame(60 * 4)
-check(screen:node_alpha('archer_a1') == 1 and screen:node_alpha('sword') == 1, 'neighbours are up after the ripple')
+check(screen:node_alpha('archer') == 1 and screen:node_alpha('power') == 1, 'the archer and the first node are up')
+check(screen:node_alpha('archer_a1') == 0 and screen:node_alpha('sword') == 0, 'and nothing else is shown')
+point_at('archer_a1'); frame(2); check(screen.hovered == nil, 'what is not shown cannot be pointed at')
+
+-- the first node: double damage
+point_at('power'); frame(2)
+check(screen.hovered and screen.hovered.id == 'power' and screen:tooltip_lines(screen.hovered)[1].text == 'Double damage', 'it has its tooltip')
+click('power'); check(Prestige.has('power') and played.nodeBig == 1 and Prestige.cores() == start_cores - PRESTIGE_GATE_PRICE, 'it is bought, with its sound')
+frame(40)
+check(screen:node_alpha('archer_a1') == 1 and screen:node_alpha('sword') == 1, 'its neighbours and the archer\'s come up')
 check(screen:node_alpha('archer_a2') == 0, 'the rest of the tree is not shown yet')
 
 -- buying walks the arm and opens the whole tree
@@ -163,14 +173,14 @@ click('archer_a1'); check(Prestige.has('archer_a1') and played.node == 1, 'a bea
 frame(40)
 click('archer_a2'); frame(40)
 click('archer_a3')
-check(not Prestige.has('archer_a3') and Prestige.cores() == 80 - 20 - 30, 'the third bead costs more than is left')
+check(not Prestige.has('archer_a3') and Prestige.cores() == 5, 'the third bead costs more than is left')
 check(played.deny == 1 and screen.toast ~= nil, 'and is refused with a sound and a reason')
-Prestige.data().cores = 2000
-click('archer_a3'); check(screen.whole and screen.reveal_at ~= nil, 'the fourth node opens the whole tree')
+Prestige.data().cores = 100000
+click('archer_a3'); check(screen.whole and screen.reveal_at ~= nil, 'the fifth node opens the whole tree')
 frame(60 * 7)
 check(played.unlock3 == 1, 'the reveal has its music')
 check(screen:node_alpha('laser_y') == 1, 'and the far end of the tree is up')
-click('archer_an'); check(played.nodeBig == 1, 'a notable rings out')
+click('archer_an'); check(played.nodeBig == 2, 'a notable rings out')
 click('sword'); click('sword_l2'); click('sword_l3')
 check(Prestige.unit_level('sword') == 3, 'unit levels are bought')
 
@@ -180,6 +190,7 @@ for _, n in ipairs(Prestige.NODES) do point_at(n.id); frame(2) end
 -- handing back
 click('archer_an'); check(not Prestige.has('archer_an') and played.click == 1, 'a held leaf is handed back')
 click('archer'); check(Prestige.has('archer') and played.deny == 2, 'the free unit is kept')
+click('power'); check(Prestige.has('power') and played.deny == 3 and screen.toast.text == 'Always kept', 'and so is the first node')
 
 -- the options menu pauses the tree
 input.escape.pressed = true; frame(); check(screen.paused, 'escape opens options')

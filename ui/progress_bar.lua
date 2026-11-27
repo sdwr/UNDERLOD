@@ -42,15 +42,17 @@ function ProgressBar:update(dt)
   if self.timed then self:update_countdown() end
 end
 
--- A timed bar fills with the level's countdown (its parent is the arena),
--- blinks in the last seconds, and shows the seconds left beside it.
-PROGRESS_BAR_WARN_SECONDS = 3
+-- A timed bar is the level's countdown (its parent is the arena): it starts
+-- full and drains, blinks in the last seconds, and shows the seconds left on
+-- its right. On its left: the cores collected this level against the quota
+-- that ends it.
+PROGRESS_BAR_WARN_SECONDS = 5
 function ProgressBar:update_countdown()
   local sm = self.parent and self.parent.spawn_manager
   local seg = self.segments[1]
   if not sm or not sm.level_progress or not seg then return end
   if sm.state ~= 'finished' and sm.state ~= 'waiting_for_clear' then
-    seg.progress = sm:level_progress() * seg.max_progress
+    seg.progress = (1 - sm:level_progress()) * seg.max_progress
   end
   self.time_left = sm.time_left and sm:time_left() or nil
   local counting = sm.state == 'spawning' and self.time_left ~= nil
@@ -85,6 +87,14 @@ function ProgressBar:draw()
     self.label_color.r, self.label_color.g, self.label_color.b = base.r, base.g, base.b
     self.label_color.a = math.min(1, self.bgcolor.a or 1)
     graphics.print_centered(tostring(math.ceil(self.time_left)), pixul_font, self.x + self.shape.w/2 + 14, self.y, 0, 1, 1, nil, nil, self.label_color)
+
+    local sm = self.parent and self.parent.spawn_manager
+    if sm and sm.core_quota then
+      local have = math.min(self.parent.level_cores or 0, sm.core_quota)
+      self.quota_color = self.quota_color or Color(0.78, 0.62, 1, 1)
+      self.quota_color.a = self.label_color.a
+      graphics.print_centered(have .. '/' .. sm.core_quota, pixul_font, self.x - self.shape.w/2 - 22, self.y, 0, 1, 1, nil, nil, self.quota_color)
+    end
   end
 end
 

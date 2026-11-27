@@ -541,9 +541,9 @@ function WorldManager:set_perks(perks)
   self:save_run()
 end
 
--- A cleared level leads straight on to the next: no shop in between. The
--- run ends in defeat (Arena:die) or when its zone's boss falls, and either
--- way the prestige tree opens.
+-- A cleared level leads straight on to the next, in the same arena: no shop
+-- and no wipe in between. The run ends in defeat (Arena:die) or when its
+-- zone's boss falls, and either way the prestige tree opens (with a wipe).
 function WorldManager:go_to_next_level()
   if self.leaving_level then return end
   self.leaving_level = true
@@ -568,27 +568,82 @@ function WorldManager:go_to_next_level()
     return
   end
 
-  Reset_Global_Proc_List()
+  self:start_next_level_in_place()
+end
+
+-- The zone's next level begins in the same arena, like the next wave: no
+-- wipe, nothing rebuilt, the party stays where it stands. Only what belongs
+-- to the level itself is replaced: which authored level the arena plays, its
+-- spawn manager and its countdown bar.
+function WorldManager:start_next_level_in_place()
+  local arena = self.current_arena
+  if not arena or arena.dead or arena.died then return end
+
   self.level = self.level + 1
   self.run_cores = self.run_cores or 0
-  self:save_run()
+  self.leaving_level = false
+  Prestige.set_position(self.zone or 1, self.level)
 
-  -- A quick wipe with nothing written on it.
-  TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, speed = PRESTIGE_LEVEL_WIPE_SPEED, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
-    -- Through the save file, as it went when the buy screen sat between
-    -- levels: what comes back is plain data. During a level the units pick
-    -- up Color objects, which the next arena's deep copy cannot take.
-    self:save_run()
-    local run = system.load_run()
-    if not (run and run.units and #run.units > 0) then
-      run = Collect_Save_Data_From_State(self)
-      for _, unit in ipairs(run.units or {}) do unit.color = nil end
+  arena.level = Prestige.content_level(self.zone or 1, self.level)
+  arena.depth = self.level
+  arena.level_cleared = false
+  arena.transitioning = false
+  arena.replay = nil
+  if arena.level_clear_text then
+    arena.level_clear_text.dead = true
+    arena.level_clear_text = nil
+  end
+  if arena.progress_bar then
+    for _, segment in ipairs(arena.progress_bar.segments or {}) do segment.dead = true end
+    arena.progress_bar.dead = true
+    arena.progress_bar = nil
+  end
+
+  arena:init_spawn_manager()
+  arena:create_progress_bar()
+  -- No walk-in this time: the party is already on the field, so the level
+  -- goes straight to its short wait before enemies come.
+  arena.spawn_manager.timer = PRESTIGE_LEVEL_START_DELAY
+  arena.spawn_manager:change_state('entry_delay')
+  if arena.progress_bar then arena.progress_bar:begin_fade_in() end
+
+  if PRESTIGE_RESTORE_BETWEEN_LEVELS then self:restore_party() end
+
+  self:save_run()
+end
+
+-- Brings the party back to full between levels: everyone standing is
+-- healed, and the fallen stand up again beside their unit (or beside the
+-- rest of the party, if their whole unit fell), one after another.
+function WorldManager:restore_party()
+  local arena = self.current_arena
+  local cx, cy, standing = 0, 0, 0
+  for _, team in ipairs(Helper.Unit.teams or {}) do
+    for _, troop in ipairs(team.troops or {}) do
+      if troop and not troop.dead then cx, cy, standing = cx + troop.x, cy + troop.y, standing + 1 end
     end
-    Kill_All_Cards()
-    camera.x, camera.y = gw/2, gh/2
-    main:add(WorldManager'world_manager')
-    main:go_to('world_manager', run)
-  end}
+  end
+  if standing == 0 then return end
+  cx, cy = cx/standing, cy/standing
+
+  Helper.Unit:heal_all_teams_to_full()
+
+  local order = 0
+  for _, team in ipairs(Helper.Unit.teams) do
+    local fallen = {}
+    for _, troop in ipairs(team.troops or {}) do
+      if troop and troop.dead then table.insert(fallen, troop) end
+    end
+    for _, troop in ipairs(fallen) do
+      order = order + 1
+      self.t:after(0.12*order, function()
+        if self.current_arena ~= arena or arena.dead or arena.died or not troop.dead then return end
+        local at = team:get_first_alive_troop() and team:get_center() or {x = cx, y = cy}
+        Helper.Unit:resurrect_troop(team, troop, {x = at.x + random:float(-8, 8), y = at.y + random:float(-8, 8)}, 0)
+        Helper.Unit:update_unit_colors()
+      end)
+    end
+  end
 end
 
 function WorldManager:transition_to_next_level_buy_screen(delay)

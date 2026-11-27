@@ -374,7 +374,7 @@ function PrestigeScreen:click_node(node)
       self.pulse[id] = self.time
     else
       PrestigeAudio.play('deny')
-      self:say(id == Prestige.FREE_NODE and 'Always kept' or 'Other nodes hang from it')
+      self:say(Prestige.kept(id) and 'Always kept' or 'Other nodes hang from it')
     end
     return
   end
@@ -403,6 +403,7 @@ function PrestigeScreen:click_node(node)
     local short = node.cost - Prestige.cores()
     self:say(short .. (short == 1 and ' core short' or ' cores short'))
   elseif why == 'party_full' then self:say('The party is full: ' .. PRESTIGE_MAX_PARTY .. ' units')
+  elseif why == 'gated' then self:say(Prestige.NODE[Prestige.GATE_NODE].name .. ' comes first')
   else self:say('Not connected') end
 end
 
@@ -458,7 +459,7 @@ function PrestigeScreen:update_tree(dt)
 
   if (input['lctrl'].down or input['rctrl'].down) and input['g'].pressed then
     local p = Prestige.data()
-    p.cores = p.cores + 10 * PRESTIGE_PRICE_SCALE
+    p.cores = p.cores + 100
     Prestige.save()
   end
 end
@@ -502,7 +503,9 @@ end
 -- ---------------------------------------------------------------- what a node says
 function PrestigeScreen:node_color(node)
   local c
-  if node.kind == 'item' then
+  if node.kind == 'gate' then
+    c = INK.start
+  elseif node.kind == 'item' then
     local set_def = ITEM_SETS[node.set]
     local ramp = set_def and set_def.color and _G[set_def.color]
     c = ramp and ramp[0]
@@ -513,19 +516,27 @@ function PrestigeScreen:node_color(node)
 end
 
 function PrestigeScreen:node_title(node)
+  if node.kind == 'gate' then return node.name end
   local unit = Prestige.unit_def(node.unit)
   if node.kind == 'unit' then return unit.name end
   if node.kind == 'level' then return unit.name .. ' level ' .. node.level end
+  if node.kind == 'perk' then return node.name end
   local set_def = ITEM_SETS[node.set]
   return set_def and set_def.name or node.set
 end
 
 function PrestigeScreen:node_effect(node)
-  if node.kind == 'unit' then
+  if node.kind == 'gate' then
+    return node.text
+  elseif node.kind == 'unit' then
     return 'Adds the ' .. Prestige.unit_def(node.unit).name .. ' to your party'
   elseif node.kind == 'level' then
     local troops = UNIT_LEVEL_TO_NUMBER_OF_TROOPS and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[node.level]
-    return '+1 troop' .. (troops and (': ' .. troops .. ' in all') or '')
+    local before = UNIT_LEVEL_TO_NUMBER_OF_TROOPS and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[node.level - 1]
+    local more = troops and before and (troops - before) or 1
+    return '+' .. more .. (more == 1 and ' troop' or ' troops') .. (troops and (': ' .. troops .. ' in all') or '')
+  elseif node.kind == 'perk' then
+    return node.text
   end
   local set_def = ITEM_SETS[node.set]
   local text = set_def and set_def.descriptions and (set_def.descriptions[node.piece or 1] or set_def.descriptions[1])
@@ -540,6 +551,8 @@ function PrestigeScreen:tooltip_lines(node)
   local lines = {{text = self:node_title(node), kind = 'head', size = 19, color = self:node_color(node)}}
   if node.kind == 'item' then
     table.insert(lines, {text = unit.name .. ' set piece', kind = 'text', size = 13, color = INK.dim})
+  elseif node.kind == 'perk' then
+    table.insert(lines, {text = unit.name, kind = 'text', size = 13, color = INK.dim})
   end
   table.insert(lines, {text = self:node_effect(node), kind = 'bold', size = 15, color = INK.text, wrap = true, gap = 4})
 
@@ -547,7 +560,7 @@ function PrestigeScreen:tooltip_lines(node)
     if Prestige.can_refund(node.id) then
       table.insert(lines, {text = 'Click to hand back for ' .. node.cost .. cores_word(node.cost), kind = 'text', size = 13, color = INK.hot, rule = true})
     else
-      table.insert(lines, {text = node.id == Prestige.FREE_NODE and 'Always kept' or 'Other nodes hang from it', kind = 'text', size = 13, color = INK.dim, rule = true})
+      table.insert(lines, {text = Prestige.kept(node.id) and 'Always kept' or 'Other nodes hang from it', kind = 'text', size = 13, color = INK.dim, rule = true})
     end
     return lines
   end
@@ -558,6 +571,7 @@ function PrestigeScreen:tooltip_lines(node)
   if not why then foot, good = 'Click to buy', true
   elseif why == 'cores' then foot = (node.cost - Prestige.cores()) .. ' short'
   elseif why == 'party_full' then foot = 'The party is full: ' .. PRESTIGE_MAX_PARTY .. ' units'
+  elseif why == 'gated' then foot = Prestige.NODE[Prestige.GATE_NODE].name .. ' comes first'
   else foot = 'Not connected' end
   table.insert(lines, {text = foot, kind = 'text', size = 13, color = good and INK.hot or INK.dim, rule = true})
   return lines
@@ -720,10 +734,8 @@ function PrestigeScreen:draw_start()
     local a2 = a1 + 2/r
     graphics.line(math.cos(a1)*r, math.sin(a1)*r, math.cos(a2)*r, math.sin(a2)*r, halo, 1.5)
   end
-  graphics.gradient_circle(0, 0, 20, ink(INK.start_glow, 0.55*up), ink(INK.start_glow, 0))
-  local v = diamond(0, 0, 8.5)
-  graphics.polygon(v, ink(INK.start, up))
-  graphics.polygon(v, ink(INK.start_line, up), 1.5)
+  -- the light behind the first node, which sits here
+  graphics.gradient_circle(0, 0, 33, ink(INK.start_glow, 0.4*up), ink(INK.start_glow, 0))
 end
 
 function PrestigeScreen:draw_tree(L)

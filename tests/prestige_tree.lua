@@ -19,7 +19,7 @@ local function check(cond, msg)
 end
 
 -- the tree itself
-check(#Prestige.NODES == 52, 'tree has 52 nodes, got ' .. #Prestige.NODES)
+check(#Prestige.NODES == 54, 'tree has 54 nodes, got ' .. #Prestige.NODES)
 local seen = {}
 for _, n in ipairs(Prestige.NODES) do
   check(not seen[n.id], 'duplicate id ' .. n.id)
@@ -64,17 +64,40 @@ check(p.cores == 0 and Prestige.has('archer'), 'new save holds the archer and no
 check(Prestige.held_count() == 1, 'one node held')
 local units = Prestige.build_units()
 check(#units == 1 and units[1].character == 'archer' and units[1].level == 1, 'party is one level-1 archer')
+
+-- the first node: double damage, in the middle, and nothing else until it is held
+do
+  local gate = Prestige.NODE[Prestige.GATE_NODE]
+  check(gate and gate.kind == 'gate' and gate.x == 0 and gate.y == 0 and gate.links[1] == 'start', 'the first node is in the middle')
+  check(gate.cost == PRESTIGE_GATE_PRICE and gate.cost < PRESTIGE_LEVEL_QUOTA, 'its price is not scaled: less than a level-1 quota of cores')
+  check(gate.name == 'Double damage' and gate.text == 'Every troop deals twice the damage', 'and it says what it does')
+  for _, u in ipairs(Prestige.UNITS) do check(Prestige.NODE[u.key].links[1] == Prestige.GATE_NODE, u.key .. ' hangs from it') end
+  check(Prestige.visible(Prestige.GATE_NODE) and Prestige.visible('archer'), 'a new save shows it and the archer')
+  check(not Prestige.visible('archer_a1') and not Prestige.visible('sword') and not Prestige.visible('archer_haste'), 'and nothing else')
+  check(Prestige.blocked_reason(Prestige.GATE_NODE) == 'cores', 'it cannot be bought with no cores')
+  check(Prestige.damage_mult() == 1 and not Prestige.gate_open(), 'damage is as authored without it')
+  p.cores = 1000
+  check(Prestige.blocked_reason('archer_a1') == 'gated' and Prestige.blocked_reason('sword') == 'gated' and not Prestige.buy('archer_a1'), 'nothing else can be bought first, whatever is in the bank')
+  check(not Prestige.whole_tree_shown(), 'and the whole tree stays shut')
+  check(Prestige.buy(Prestige.GATE_NODE) and p.cores == 1000 - PRESTIGE_GATE_PRICE, 'it is bought for its price')
+  check(Prestige.gate_open() and Prestige.damage_mult() == PRESTIGE_GATE_DAMAGE and PRESTIGE_GATE_DAMAGE == 2, 'and doubles damage')
+  check(not Prestige.can_refund(Prestige.GATE_NODE) and not Prestige.refund(Prestige.GATE_NODE), 'it is never handed back')
+  check(Prestige.held_count() == 2 and #Prestige.build_units() == 1 and next(Prestige.build_units()[1].items) == nil, 'it is not a unit or an item')
+end
 check(Prestige.visible('archer_a1') and Prestige.visible('sword'), 'neighbours of held nodes show')
 check(not Prestige.visible('archer_a2') and not Prestige.visible('sword_a1'), 'the rest is hidden')
 
 -- buying
+p.cores = 0
 check(Prestige.blocked_reason('archer_a1') == 'cores', 'cannot buy with no cores')
-p.cores = 1000
+p.cores = 100000
 check(Prestige.blocked_reason('archer_a2') == 'not_connected', 'cannot skip along a path')
-check(Prestige.buy('archer_a1') and p.cores == 980, 'bead costs 20 (2 scaled by PRESTIGE_PRICE_SCALE)')
-check(Prestige.NODE['archer'].cost == 0 and Prestige.NODE['sword'].cost == 50 and Prestige.NODE['archer_a3'].cost == 50 and Prestige.NODE['laser_l3'].cost == 240, 'every price is scaled, the archer stays free')
-check(Prestige.buy('archer_a2') and Prestige.buy('archer_a3') and Prestige.buy('archer_an'), 'walk the arm')
-check(Prestige.whole_tree_shown() and Prestige.visible('laser_y'), 'whole tree opens at four nodes')
+check(Prestige.buy('archer_a1') and p.cores == 100000 - PRESTIGE_PRICE.bead[1] * PRESTIGE_PRICE_SCALE, 'a bead costs its price scaled by PRESTIGE_PRICE_SCALE')
+check(Prestige.NODE['archer'].cost == 0 and Prestige.NODE['sword'].cost == PRESTIGE_PRICE.unit.sword * PRESTIGE_PRICE_SCALE
+  and Prestige.NODE['archer_a3'].cost == PRESTIGE_PRICE.bead[3] * PRESTIGE_PRICE_SCALE and Prestige.NODE['laser_l3'].cost == PRESTIGE_PRICE.level3 * PRESTIGE_PRICE_SCALE, 'every price is scaled, the archer stays free')
+check(Prestige.buy('archer_a2') and not Prestige.whole_tree_shown() and not Prestige.visible('laser_y'), 'four nodes held: the far end is still dark')
+check(Prestige.buy('archer_a3') and Prestige.whole_tree_shown() and Prestige.visible('laser_y'), 'whole tree opens at five nodes')
+check(Prestige.buy('archer_an'), 'walk the arm')
 check(Prestige.buy('archer_l2') and Prestige.buy('archer_l3'), 'unit levels')
 units = Prestige.build_units()
 check(units[1].level == 3, 'archer is level 3')
@@ -94,8 +117,25 @@ Get_Basic_Unit = function(c) return {character = c, level = 1, items = {}, color
 plain(Prestige.build_units(), 'units')
 Get_Basic_Unit = nil
 
+-- a perk: Point blank, the archer's close-range attack speed
+do
+  local node = Prestige.NODE['archer_haste']
+  check(node and node.kind == 'perk' and node.shape == 'notable' and node.links[1] == 'archer', 'Point blank hangs off the archer')
+  check(node.cost == PRESTIGE_PRICE.perk.haste * PRESTIGE_PRICE_SCALE and Prestige.ICON.haste ~= nil, 'with its own price and icon')
+  check(not Prestige.unit_has_perk('archer', 'haste') and not Prestige.unit_has_perk('sword', 'haste'), 'nobody has it until it is bought')
+  local items_before = Prestige.unit_item_count('archer')
+  p.cores = p.cores + node.cost
+  check(Prestige.buy('archer_haste') and Prestige.unit_has_perk('archer', 'haste'), 'the archer has it once bought')
+  check(not Prestige.unit_has_perk('sword', 'haste') and not Prestige.unit_has_perk('laser', 'haste'), 'and only the archer')
+  check(Prestige.unit_item_count('archer') == items_before, 'it is not a set piece')
+  local n_items = 0
+  for _ in pairs(Prestige.build_units()[1].items) do n_items = n_items + 1 end
+  check(n_items == items_before, 'and puts no item on the unit')
+  check(Prestige.refund('archer_haste') and not Prestige.unit_has_perk('archer', 'haste'), 'handing it back takes it away')
+end
+
 -- no cap on set pieces: a unit carries every set node it holds
-p.cores = p.cores + 1000
+p.cores = p.cores + 100000
 check(Prestige.buy('archer_b1') and Prestige.buy('archer_b2'), 'six set pieces')
 check(Prestige.unit_item_count('archer') == 6, 'six items')
 check(Prestige.buy('archer_b3') and Prestige.buy('archer_x'), 'a seventh and an eighth are bought like any other')
@@ -111,10 +151,11 @@ check(#Prestige.build_units() == 3, 'party of three')
 
 -- refunds
 check(not Prestige.can_refund('archer'), 'the free unit is kept')
+check(not Prestige.can_refund(Prestige.GATE_NODE), 'and so is the first node')
 check(not Prestige.can_refund('archer_a1'), 'a node others hang from is kept')
 check(not Prestige.can_refund('archer_l2'), 'level 2 is kept while level 3 hangs from it')
 local before = p.cores
-check(Prestige.refund('archer_an') and p.cores == before + 80, 'a leaf comes back for its price')
+check(Prestige.refund('archer_an') and p.cores == before + Prestige.NODE['archer_an'].cost and Prestige.NODE['archer_an'].cost > 0, 'a leaf comes back for its price')
 check(Prestige.refund('shotgun') and Prestige.can_buy('laser'), 'handing a unit back frees its place')
 
 -- zones
@@ -129,6 +170,8 @@ check(Prestige.zone_pool == nil and Prestige.challenge_budget == nil and Prestig
 
 -- level length: a countdown that grows with the place in the zone
 check(Prestige.level_seconds(1) == 20 and Prestige.level_seconds(2) == 22 and Prestige.level_seconds(5) == 28, 'levels last 20s, then 2s more each place')
+check(Prestige.level_core_quota(1, 1) == 12 and Prestige.level_core_quota(1, 2) == 16 and Prestige.level_core_quota(1, 5) == 28, 'the quota to beat the countdown: 12 cores, then 4 more each place')
+check(Prestige.level_core_quota(2, 1) == 12 * Prestige.core_value(2), 'and bigger in cores where a particle is worth more')
 
 -- drops: how many particles of what value
 check(Prestige.core_value(1) == 1 and Prestige.core_value(2) == 3 and Prestige.core_value(3) == 9, 'a particle is worth 3^(zone-1)')
@@ -214,15 +257,96 @@ check(Prestige.highest_unlocked() == 1 and Prestige.best(1) == 0 and Prestige.be
 
 -- difficulty: a shallow climb inside a zone, a step up at the next
 Prestige.set_position(1, 1)
-check(SCALED_ENEMY_HP(1, 100) == 100, 'the first level is unscaled')
+check(SCALED_ENEMY_HP(1, 100) == 100 * PRESTIGE_ENEMY_HP and SCALED_ENEMY_DAMAGE(1, 10) == 10, 'the first level: hp times PRESTIGE_ENEMY_HP, damage as authored')
 Prestige.set_position(1, 5)
-check(math.abs(SCALED_ENEMY_HP(5, 100) - 100 * PRESTIGE_LEVEL_HP_GROWTH^4) < 1e-6, 'hp climbs level by level')
+check(math.abs(SCALED_ENEMY_HP(5, 100) - 100 * PRESTIGE_ENEMY_HP * PRESTIGE_LEVEL_HP_GROWTH^4) < 1e-6, 'hp climbs level by level')
 check(SCALED_ENEMY_DAMAGE(5, 10) > 10, 'and damage with it')
 Prestige.set_position(1, 6)
-check(SCALED_ENEMY_HP(6, 100) == 100 and SCALED_ENEMY_DAMAGE(6, 10) == 10, 'the boss level does not take the climb: zone 1 boss is as authored')
-check(Prestige.hp_mult(2, 5) == PRESTIGE_ZONE_HP_STEP, 'and a later boss takes its zone step only')
+check(SCALED_ENEMY_HP(6, 100) == 100 * PRESTIGE_BOSS_LEVEL_HP and SCALED_ENEMY_DAMAGE(6, 10) == 10, 'the boss level does not take the climb: its own hp number, damage as authored')
+check(Prestige.hp_mult(2, 5) == PRESTIGE_BOSS_LEVEL_HP * PRESTIGE_ZONE_HP_STEP, 'and a later boss takes its zone step only')
 check(Prestige.hp_mult(2, 1) > Prestige.hp_mult(1, 5) * 1.2, 'a new zone starts above where the last one ended')
-check(Prestige.hp_mult(3, 1) == PRESTIGE_ZONE_HP_STEP^2, 'and each zone is a step on the last')
+check(Prestige.hp_mult(3, 1) == PRESTIGE_ENEMY_HP * PRESTIGE_ZONE_HP_STEP^2, 'and each zone is a step on the last')
+
+-- every level of a zone is a wall: it asks for well over the killing of the one before
+for zone = 1, 2 do
+  for index = 2, Prestige.zone_length(zone) - 1 do
+    local step = Prestige.level_demand(zone, index) / Prestige.level_demand(zone, index - 1)
+    check(step >= 1.5 and step <= 2, 'zone ' .. zone .. ' level ' .. index .. ' asks for ' .. step .. ' times the level before')
+  end
+end
+
+-- what the nodes give: every piece of an arm is felt
+do
+  local function totals(set_key, stat)
+    local out, sum = {}, 0
+    for i = 1, 3 do
+      local bonus = ITEM_SETS[set_key].bonuses[i]
+      sum = sum + bonus.stats[stat] * ITEM_STATS[stat].increment
+      out[i] = sum
+    end
+    return out
+  end
+  local function near(a, b) return math.abs(a - b) < 1e-9 end
+  local dmg, aspd, crit, heft = totals('damage', 'dmg'), totals('aspd', 'aspd'), totals('crit', 'crit_chance'), totals('heft', 'flat_dmg')
+  check(near(dmg[1], 0.5) and near(dmg[2], 1.25) and near(dmg[3], 2.5), 'Power: 1.5, 2.25 and 3.5 times the damage')
+  check(near(aspd[1], 0.3) and near(aspd[2], 0.7) and near(aspd[3], 1.3), 'Swift: 1.3, 1.7 and 2.3 times the attacks')
+  check(near(crit[1], 0.2) and near(crit[2], 0.5) and near(crit[3], 1), 'Precision: every hit a crit with all three')
+  for _, t in ipairs{dmg, aspd, crit} do
+    local last = 1
+    for i = 1, 3 do
+      check((1 + t[i]) / last >= 1.19, 'a piece multiplies what the unit does by a fifth at the least')
+      last = 1 + t[i]
+    end
+  end
+  local base = 11 * PRESTIGE_GATE_DAMAGE
+  check((base + heft[1]) / base > 1.3 and (base + heft[3]) / (base + heft[2]) > 1.3, 'Heft is felt against a doubled troop')
+  check(ITEM_SETS.damage.descriptions[1] == '+50% damage' and ITEM_SETS.damage.descriptions[3] == '+125% damage', 'and the tooltips say the new numbers')
+  check(ITEM_SETS.aspd.descriptions[2] == '+40% attack speed' and ITEM_SETS.heft.descriptions[1] == '+8 damage on every hit', 'for every retuned set')
+  check(ITEM_SETS.fire.descriptions[1] == 'Hits set enemies alight: +60 burn damage over 5 seconds', 'fire says what it does')
+  check(near(ITEM_SETS['repeat'].bonuses[1].stats.repeat_attack_chance * ITEM_STATS.repeat_attack_chance.increment, 0.5), 'Repeat: half of all attacks')
+  check(RESONANCE_DAMAGE_PER_ELEMENT == 0.5 and BLOODLUST_ASPD_BOOST_PER_STACK == 0.15 and ITEM_SETS.resonance.descriptions[1]:find('+50%%'), 'rare nodes read their retuned constants')
+  -- no arm is made of a set that kills nothing
+  for _, u in ipairs(Prestige.UNITS) do
+    for _, arm in ipairs{u.arm_a, u.arm_b} do check(arm ~= 'cold' and arm ~= 'range_set', u.key .. ' has no dead arm') end
+  end
+  -- fixed damage is scaled once, and only where the game defines it
+  ORBITAL_DAMAGE, TURRET_DAMAGE, SHOCK_PROC_DAMAGE = 8, 9, 10
+  Prestige.tuning_installed = false
+  local saved = {}
+  for k, piece in pairs(PRESTIGE_SET_PIECES) do saved[k] = ITEM_SETS[k].bonuses[1].stats[piece.stat] end
+  Prestige.install_tuning()
+  check(ORBITAL_DAMAGE == 8 * PRESTIGE_FIXED_DAMAGE and TURRET_DAMAGE == 9 * PRESTIGE_FIXED_DAMAGE and SHOCK_PROC_DAMAGE == 10 * PRESTIGE_FIXED_DAMAGE, 'orbs, turrets and chain lightning are scaled')
+  Prestige.install_tuning()
+  check(ORBITAL_DAMAGE == 8 * PRESTIGE_FIXED_DAMAGE, 'once')
+  for k, piece in pairs(PRESTIGE_SET_PIECES) do check(ITEM_SETS[k].bonuses[1].stats[piece.stat] == saved[k], 'and set pieces are written, not multiplied') end
+  UNIT_LEVEL_TO_NUMBER_OF_TROOPS = {[0] = 3, 3, 4, 5, 6, 7}
+  Prestige.tuning_installed = false
+  ORBITAL_DAMAGE, TURRET_DAMAGE, SHOCK_PROC_DAMAGE = nil, nil, nil
+  Prestige.install_tuning()
+  check(UNIT_LEVEL_TO_NUMBER_OF_TROOPS[1] == 3 and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[2] == 5 and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[3] == 7 and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[4] == 6, 'a unit level is two more troops')
+end
+
+-- prices: the first node is its own price, the archer is free, every other node is 8 to 10 cores
+for _, n in ipairs(Prestige.NODES) do
+  if n.id == Prestige.GATE_NODE then check(n.cost == PRESTIGE_GATE_PRICE, 'the first node keeps its price')
+  elseif n.id == Prestige.FREE_NODE then check(n.cost == 0, 'the archer is free')
+  else check(n.cost >= 8 and n.cost <= 10, n.id .. ' costs 8 to 10 cores, not ' .. n.cost) end
+end
+check(PRESTIGE_PRICE.bead[1] <= PRESTIGE_PRICE.bead[2] and PRESTIGE_PRICE.bead[2] <= PRESTIGE_PRICE.bead[3], 'and an arm is never cheaper further along')
+
+-- Level 1 on a new save cannot be won, and can with the first node. A
+-- swarmer's authored hp and an archer's arrow after enemy defence
+-- (combat_stats: swarmer hp 0.28 of 45; arrow 11 * 1.5, defence 25), three
+-- archers each loosing one every 0.5 s.
+do
+  local hp = 45 * 0.28 * Prestige.hp_mult(1, 1)
+  local arrow = 11 * 1.5 * 100 / (100 + 25)
+  local arrows_a_second = 3 / 0.5
+  local seconds, quota = Prestige.level_seconds(1), Prestige.level_core_quota(1, 1)
+  local function most_kills(damage_mult) return arrows_a_second * seconds / math.ceil(hp / (arrow * damage_mult) - 1e-9) end
+  check(most_kills(1) <= quota, 'bare archers cannot kill a quota of swarmers in time (' .. most_kills(1) .. ' at best, ' .. quota .. ' needed)')
+  check(most_kills(PRESTIGE_GATE_DAMAGE) >= quota * 1.5, 'with the first node there is room to (' .. most_kills(PRESTIGE_GATE_DAMAGE) .. ' at best)')
+end
 Prestige.set_position(1, 30, true)
 check(SCALED_ENEMY_HP(30, 100) == 100, 'the debug arena is unscaled')
 

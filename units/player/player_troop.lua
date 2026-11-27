@@ -8,7 +8,8 @@ function Troop:init(args)
   -- display_size drives the drawn body; collider_size drives the physics
   -- hitbox. The hitbox is kept smaller than the visual so troops don't snag
   -- on enemies (config_physics_object uses collider_size for the body).
-  self.display_size = 14
+  -- (10 draws the body about 6.6 px wide, the size troops were at 88092b6c.)
+  self.display_size = 10
   self.collider_size = 5
   self.is_troop = true
   self.target_rally = nil
@@ -22,6 +23,9 @@ function Troop:init(args)
   Helper.Unit:add_custom_variables_to_unit(self)
   self:init_unit()
   local level = self.level or 1
+  -- Point blank (a prestige node): this troop attacks faster the closer the
+  -- party is to an enemy.
+  self.close_range_haste = (Prestige ~= nil and Prestige.unit_has_perk(self.character, 'haste')) or false
 
   self.hfx:add('move_scale_x', 1, 80, 20)
   self.hfx:add('move_scale_y', 1, 80, 20)
@@ -409,9 +413,9 @@ function Troop:draw()
     self:draw_channeling()
   end
 
-  if self.state == unit_states['casting'] then
-    self:draw_cooldown_timer()
-  end
+  -- the attack pulse: a circle that swells through the cast and closes in
+  -- through the cooldown
+  self:draw_cooldown_timer()
   if self.bubbled then 
     graphics.circle(self.x, self.y, self.display_size, yellow_transparent_weak)
   end
@@ -426,11 +430,10 @@ function Troop:draw()
   -- graphics.circle(self.x, self.y, self.aggro_sensor.rs, yellow[5], 2)
 
   graphics.pop()
-
-  -- Attack timer bar: shows progress toward the next ready attack.
-  -- Fills left→right during cast time, then again during cooldown. Hidden when ready.
-  self:draw_attack_timer_bar()
 end
+
+-- (Not drawn any more: the attack pulse in draw_cooldown_timer shows the
+-- cooldown, as it did at 88092b6c. Kept for the laser troop's override.)
 
 function Troop:draw_attack_timer_bar()
   -- Cooldown-only bar (the cast-phase "firing bar" was removed). Progress
@@ -441,7 +444,7 @@ function Troop:draw_attack_timer_bar()
 
   local base_cd = self.attack_cooldown or 1
   local cd_timer = self.attack_cooldown_timer or 0
-  local distance_multiplier = Helper.Unit.closest_enemy_distance_multiplier or 1
+  local distance_multiplier = Helper.Unit:distance_multiplier_for(self)
   local adjusted_cd = base_cd * distance_multiplier
   -- elapsed since cooldown started; valid for both positive and negative timer values.
   local elapsed = base_cd - cd_timer
@@ -466,7 +469,7 @@ end
 function Troop:draw_distance_glow()
   local tier = Helper.Unit.closest_enemy_distance_tier
 
-  if tier then
+  if tier and self.close_range_haste then
     local glow_multipliers = {
       [1] = 0.1,
       [2] = 0.07,
@@ -494,7 +497,7 @@ end
 
 function Troop:get_attack_pitch_multiplier()
   if self:my_target() then
-    local distance_multiplier = Helper.Unit.closest_enemy_distance_multiplier or 1
+    local distance_multiplier = Helper.Unit:distance_multiplier_for(self)
     -- Lower distance multiplier (closer) = higher pitch
     -- Higher distance multiplier (farther) = lower pitch
     local pitch_multiplier = 1 - distance_multiplier
@@ -505,7 +508,7 @@ end
 
 function Troop:get_attack_volume_multiplier()
   if self:my_target() then
-    local distance_multiplier = Helper.Unit.closest_enemy_distance_multiplier or 1
+    local distance_multiplier = Helper.Unit:distance_multiplier_for(self)
     local volume_multiplier = 1 - distance_multiplier
     return 1 + (volume_multiplier * 2)
   end
@@ -513,17 +516,32 @@ function Troop:get_attack_volume_multiplier()
 end
 
 function Troop:draw_cooldown_timer()
-  -- Only show the pulse during the attack cast itself; the cooldown phase
-  -- is communicated by the attack timer bar below the unit.
-  if self.state ~= unit_states['casting'] then return end
+  -- The attack pulse, as at 88092b6c: the circle swells through the cast and
+  -- closes in through the cooldown. Nothing is drawn once the unit is ready,
+  -- or while it is channeling (the laser's windup draws itself).
+  if self.state == unit_states['channeling'] then return end
+  local is_casting = (self.state == unit_states['casting'])
 
   local bodySize = (self.display_size and self.display_size / 2) or self.shape.rs or self.shape.w / 2 or 5
   local min_radius_mod = 0.3
   local max_radius_mod = 1.2
+  local min_radius, max_radius = min_radius_mod * bodySize, max_radius_mod * bodySize
+  local current_radius
 
-  local cast_progress = 1 - ((self.castObject and self.castObject.elapsedTime) or 0) / (self.cast_time or 0.1)
-  cast_progress = math.clamp(cast_progress, 0, 1)
-  local current_radius = (min_radius_mod * bodySize) + (max_radius_mod * bodySize - min_radius_mod * bodySize) * cast_progress
+  if is_casting then
+    local cast_progress = 1 - ((self.castObject and self.castObject.elapsedTime) or 0) / (self.cast_time or 0.1)
+    cast_progress = math.clamp(cast_progress, 0, 1)
+    current_radius = min_radius + (max_radius - min_radius) * cast_progress
+  else
+    -- Measured against the cooldown the unit actually waits (shorter up
+    -- close with Point blank), so the circle closes as the unit is ready.
+    local base_cd = self.attack_cooldown or 1
+    local adjusted_cd = base_cd * Helper.Unit:distance_multiplier_for(self)
+    local elapsed = base_cd - (self.attack_cooldown_timer or 0)
+    if adjusted_cd <= 0 or elapsed >= adjusted_cd then return end
+    local remaining = 1 - math.clamp(elapsed / adjusted_cd, 0, 1)
+    current_radius = min_radius + (max_radius - min_radius) * remaining
+  end
 
   current_radius = math.max(0, current_radius)
   graphics.circle(self.x, self.y, current_radius, white_transparent_weak)
@@ -593,12 +611,14 @@ function Troop:on_collision_enter(other, contact)
       player_hit_wall1:play{pitch = r, volume = 0.1}
       pop1:play{pitch = r, volume = 0.2}
   elseif table.any(main.current.enemies, function(v) return other:is(v) end) then
+    -- A pinball-charging boss applies its own shove and damage.
+    if other.pinball_charging then return end
 
     local duration = KNOCKBACK_DURATION_ENEMY
     local push_force = LAUNCH_PUSH_FORCE_ENEMY
     local dmg = REGULAR_PUSH_DAMAGE
 
-    if other:is(Boss) then  
+    if other.class == 'boss' then
       duration = KNOCKBACK_DURATION_BOSS
       push_force = LAUNCH_PUSH_FORCE_BOSS
       dmg = BOSS_PUSH_DAMAGE

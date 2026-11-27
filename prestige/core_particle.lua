@@ -110,6 +110,8 @@ function CoreParticle:collect()
   Prestige.collect(run, self.value)
   play_pickup_sound()
   local arena = self.arena
+  -- what the level has collected so far, against its quota
+  if arena then arena.level_cores = (arena.level_cores or 0) + self.value end
   if arena and arena.effects and not arena.dead then
     local fill = core_colors()
     for i = 1, 2 do

@@ -189,7 +189,7 @@ MINIBOSS_MS = 50
 BOSS_HP = 1400
 
 BOSS_HP_MULT_BY_TYPE = {
-  ['stompy'] = 3.36,
+  ['stompy'] = 1.68,
   ['dragon'] = 2.5,
 }
 BOSS_DAMAGE = 20
@@ -587,15 +587,14 @@ ZONE_SCALING = function(level)
   return 1
 end
 
--- Distance-based cooldown buff disabled: troops no longer attack faster when
--- close to the nearest enemy. Restore the old 0.25 / 0.5 / 0.75 values to
--- re-enable. The multiplier mechanism (and the closest_enemy_distance_tier
--- glow + audio hooks) still functions, this just neutralises the cooldown
--- effect.
+-- Distance-based cooldown buff: attack cooldown is multiplied by these when
+-- the party is within TIER_TO_DISTANCE of the nearest enemy, so closer is
+-- faster (4x at point blank). Only troops with close_range_haste get it: a
+-- prestige node on the Archer's branch (Helper.Unit:distance_multiplier_for).
 DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER = {
-  [1] = 1,
-  [2] = 1,
-  [3] = 1,
+  [1] = 0.25,
+  [2] = 0.5,
+  [3] = 0.75,
 }
 
 TIER_TO_DISTANCE = {
@@ -819,7 +818,8 @@ _set_unit_base_stats = function(unit)
         unit.base_hp = TROOP_HP
         unit.baseline_hp = unit.base_hp
 
-        unit.base_dmg = TROOP_DAMAGE
+        -- the prestige tree's first node multiplies every troop's damage
+        unit.base_dmg = TROOP_DAMAGE * ((Prestige and Prestige.damage_mult and Prestige.damage_mult()) or 1)
         unit.base_mvspd = TROOP_MS
     elseif unit.class == 'regular_enemy' then
         unit.base_hp = SCALED_ENEMY_HP(level, REGULAR_ENEMY_HP)

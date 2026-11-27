@@ -412,13 +412,16 @@ function Arena:draw_debug_spawn_text()
   graphics.print_centered(line, pixul_font, x, y, 0, 1, 1, nil, nil, fg[0])
 end
 
-function Arena:die()
+-- `reason`: 'out_of_time' when a level's countdown ran out with its core
+-- quota unmet; nil when the party fell.
+function Arena:die(reason)
   -- level_cleared: the quota completed first (combat_level:level_clear), so
   -- the win claimed the level — deaths during the clear cascade are ignored.
   if not self.died_text and not self.won and not self.arena_clear_text and not self.level_cleared then
     -- input:set_mouse_visible(true)
     self.t:cancel('divine_punishment')
     self.died = true
+    self.out_of_time = (reason == 'out_of_time')
     locked_state = false
     -- The run ends here. Its cores were banked as they were picked up;
     -- what is still on the floor is lost.
@@ -441,7 +444,7 @@ function Arena:die()
     self.t:tween(2, self, {main_slow_amount = 0}, math.linear, function() self.main_slow_amount = 0 end)
     self.t:tween(2, _G, {music_slow_amount = 0}, math.linear, function() music_slow_amount = 0 end)
     self.died_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 - 32 + self.offset_y, lines = {
-      {text = '[wavy_mid, cbyc]you died...', font = fat_font, alignment = 'center', height_multiplier = 1.25},
+      {text = (self.out_of_time and '[wavy_mid, cbyc]out of time...' or '[wavy_mid, cbyc]you died...'), font = fat_font, alignment = 'center', height_multiplier = 1.25},
     }}
     -- trigger:tween(2, camera, {x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, r = 0}, math.linear, function() camera.x, camera.y, camera.r = gw/2 + self.offset_x, gh/2 + self.offset_y, 0 end)
     self.t:after(2, function()
