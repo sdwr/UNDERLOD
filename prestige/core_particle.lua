@@ -16,12 +16,13 @@ end
 local CORE_SOUND_COOLDOWN = 0.07
 local last_core_sound = -1
 
-local function play_pickup_sound()
+-- pitch rises as the level's quota fills (Prestige.pickup_pitch)
+local function play_pickup_sound(pitch)
   local now = love and love.timer and love.timer.getTime() or 0
   if now - last_core_sound < CORE_SOUND_COOLDOWN then return end
   last_core_sound = now
   if gold2 then
-    gold2:play{pitch = random:float(1.15, 1.35), volume = 0.18}
+    gold2:play{pitch = (pitch or 1.25) * random:float(0.98, 1.02), volume = 0.18}
   end
 end
 
@@ -108,10 +109,11 @@ function CoreParticle:collect()
   self.target = nil
   local run = main and main.current
   Prestige.collect(run, self.value)
-  play_pickup_sound()
   local arena = self.arena
   -- what the level has collected so far, against its quota
   if arena then arena.level_cores = (arena.level_cores or 0) + self.value end
+  local quota = arena and arena.spawn_manager and arena.spawn_manager.core_quota
+  play_pickup_sound(Prestige.pickup_pitch(arena and arena.level_cores, quota))
   if arena and arena.effects and not arena.dead then
     local fill = core_colors()
     for i = 1, 2 do

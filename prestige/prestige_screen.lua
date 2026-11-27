@@ -179,9 +179,6 @@ function PrestigeScreen:on_enter(from)
   local last = self.summary
   self.zone = last and not last.cleared and last.zone or Prestige.highest_unlocked()
   if not Prestige.zone_unlocked(self.zone) then self.zone = Prestige.highest_unlocked() end
-  -- the tree on show is that zone's build
-  Prestige.select_zone(self.zone)
-  self.whole = Prestige.whole_tree_shown()
 
   for name, d in pairs(Prestige.ICON) do self.icons[name] = SvgPath.parse(d) end
 
@@ -269,18 +266,6 @@ function PrestigeScreen:step_zone(by)
   end
   self.zone = zone
   PrestigeAudio.play('click')
-  -- the tree becomes that zone's build
-  Prestige.select_zone(zone)
-  Prestige.save()
-  self.whole = Prestige.whole_tree_shown()
-  self.reveal_at = nil
-  self.reveal_sound_pending = false
-  self.rings = {}
-  self.pulse = {}
-  self.appear = {}
-  for _, node in ipairs(Prestige.NODES) do
-    if Prestige.visible(node.id) then self.appear[node.id] = {at = self.time, fade = NODE_FADE} end
-  end
 end
 
 -- ---------------------------------------------------------------- layout
@@ -475,7 +460,6 @@ function PrestigeScreen:update_tree(dt)
   if (input['lctrl'].down or input['rctrl'].down) and input['g'].pressed then
     local p = Prestige.data()
     p.cores = p.cores + 100
-    p.extra = p.extra + 100
     Prestige.save()
   end
 end
@@ -573,6 +557,9 @@ function PrestigeScreen:tooltip_lines(node)
   table.insert(lines, {text = self:node_effect(node), kind = 'bold', size = 15, color = INK.text, wrap = true, gap = 4})
 
   if Prestige.has(node.id) then
+    if not Prestige.on(node.id, self.zone) then
+      table.insert(lines, {text = 'Off in zone ' .. self.zone .. ': bought past the cores this zone can use', kind = 'text', size = 13, color = INK.bad, wrap = true})
+    end
     if Prestige.can_refund(node.id) then
       table.insert(lines, {text = 'Click to hand back for ' .. node.cost .. cores_word(node.cost), kind = 'text', size = 13, color = INK.hot, rule = true})
     else
@@ -680,6 +667,8 @@ function PrestigeScreen:draw_node(node)
   local big = node.shape ~= 'bead'
   local glow = self:node_glow(node.id)
   if not held and not open then a = a * 0.78 end
+  -- held, but past what the zone on show can use: dimmed
+  if held and not Prestige.on(node.id, self.zone) then a = a * 0.35 end
 
   -- a swell when it is bought or handed back
   local scale = 1
@@ -1056,9 +1045,8 @@ function Prestige_Start_Run(zone)
   zone = zone or Prestige.highest_unlocked()
   if Prestige.enter_blocked(zone) then zone = Prestige.highest_unlocked() end
   local run = Start_New_Run()
-  -- the run is played with its zone's build
-  Prestige.select_zone(zone)
-  run.units = Prestige.build_units()
+  -- with as much of the tree as its zone can use
+  run.units = Prestige.build_units(zone)
   run.zone = zone
   run.level = 1
   run.run_cores = 0

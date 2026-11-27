@@ -1179,8 +1179,7 @@ end
 
 -- Swarmers on a timed prestige level: a capped number alive, climbing over
 -- the countdown (Prestige.swarm_cap). One comes whenever there is room, so
--- they are replaced as they are killed and never pile up. Each comes from
--- the far side of the party from the swarmers already there.
+-- they are replaced as they are killed and never pile up.
 function SpawnManager:tick_swarmer_refill(dt, counts)
   local d = self.spawn_director
   d.swarmer_next_fire = (d.swarmer_next_fire or 0) - dt
@@ -1189,22 +1188,8 @@ function SpawnManager:tick_swarmer_refill(dt, counts)
   if self:quota_met() then return end
   local cap = Prestige.swarm_cap(d.setpoints['swarmer'], self:level_progress())
   if self:director_slot_alive('swarmer', counts) >= cap then return end
-  self:director_spawn('swarmer', 1, false, self:surround_spawn_point())
+  self:director_spawn('swarmer', 1, false)
   d.swarmer_lane_fired = true
-end
-
-function SpawnManager:surround_spawn_point()
-  local candidates = {}
-  for i = 1, PRESTIGE_SURROUND_CANDIDATES do candidates[i] = Get_Random_Offscreen_Point() end
-  local swarm = {}
-  if self.arena and self.arena.main and main.current.enemies then
-    for _, e in ipairs(self.arena.main:get_objects_by_classes(main.current.enemies)) do
-      if not e.dead and e.type == 'swarmer' then table.insert(swarm, e) end
-    end
-  end
-  local px, py = Prestige.centre(Prestige.living_troops(Helper.Unit.teams))
-  local sx, sy = Prestige.centre(swarm)
-  return Prestige.surround_point(candidates, px, py, sx, sy)
 end
 
 -- Director tick: maintain a per-slot target population, spawning whatever is

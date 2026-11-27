@@ -78,8 +78,8 @@ end
 
 function Arena:create_gold_counter()
   -- the run's zone, level and cores: a line of its own under the countdown
-  -- bar, centred (a Text2's x is its middle)
-  self.gold_counter = GoldCounter{group = self.ui, parent = self, x = gw/2, y = LEVEL_MAP_Y_POSITION + 12, offset_x = self.offset_x, offset_y = self.offset_y}
+  -- and core bars, centred (a Text2's x is its middle)
+  self.gold_counter = GoldCounter{group = self.ui, parent = self, x = gw/2, y = LEVEL_MAP_Y_POSITION + 21, offset_x = self.offset_x, offset_y = self.offset_y}
 end
 
 function Arena:create_progress_bar()

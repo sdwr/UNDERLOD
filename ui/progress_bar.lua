@@ -47,6 +47,8 @@ end
 -- its right. On its left: the cores collected this level against the quota
 -- that ends it.
 PROGRESS_BAR_WARN_SECONDS = 5
+CORE_BAR_OFFSET = 9
+CORE_BAR_HEIGHT = 4
 function ProgressBar:update_countdown()
   local sm = self.parent and self.parent.spawn_manager
   local seg = self.segments[1]
@@ -93,10 +95,22 @@ function ProgressBar:draw()
       local have = math.min(self.parent.level_cores or 0, sm.core_quota)
       self.quota_color = self.quota_color or Color(0.78, 0.62, 1, 1)
       self.quota_color.a = self.label_color.a
+      -- the core bar, under the countdown: how much of the quota is collected
+      local bar_y, bar_h = self.y + CORE_BAR_OFFSET, CORE_BAR_HEIGHT
+      self.core_bg = self.core_bg or fg[-10]:clone()
+      self.core_bg.a = self.label_color.a
+      graphics.rectangle(self.x, bar_y, self.shape.w, bar_h, 2, 2, self.core_bg)
+      local share = sm.core_quota > 0 and have / sm.core_quota or 0
+      -- eases towards what is collected, so a pickup is seen to land
+      self.core_shown = (self.core_shown or 0) + (share - (self.core_shown or 0)) * 0.2
+      if self.core_shown > 0.005 then
+        local w = self.shape.w * math.min(1, self.core_shown)
+        graphics.rectangle(self.x - self.shape.w/2 + w/2, bar_y, w, bar_h, 2, 2, self.quota_color)
+      end
       -- right-aligned against the bar's left end, however long it is
       local quota_text = have .. '/' .. sm.core_quota
       local quota_w = pixul_font:get_text_width(quota_text)
-      graphics.print_centered(quota_text, pixul_font, self.x - self.shape.w/2 - 8 - quota_w/2, self.y, 0, 1, 1, nil, nil, self.quota_color)
+      graphics.print_centered(quota_text, pixul_font, self.x - self.shape.w/2 - 8 - quota_w/2, self.y + CORE_BAR_OFFSET, 0, 1, 1, nil, nil, self.quota_color)
     end
   end
 end

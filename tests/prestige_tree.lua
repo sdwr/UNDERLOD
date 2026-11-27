@@ -306,33 +306,52 @@ do
   check(Prestige.collect(r, 40) == 25 and Prestige.zone_cores(1) == 100 and p.cores == 100 and r.run_cores == 100, 'the last of it is paid in part')
   check(Prestige.collect(r, 5) == 0 and Prestige.level_cleared(r).bonus == 0 and p.cores == 100 and r.run_cores == 100, 'and then the zone pays nothing, pickup or bonus')
   check(Prestige.collect({zone = 1, run_cores = 0}, 9) == 0, 'on any later run either')
-  -- zone 1's build
-  check(Prestige.selected_zone() == 1 and Prestige.buy('power') and Prestige.buy('archer_a1') and Prestige.buy('archer_a2'), 'zone 1 buys its build')
+  -- one tree, one purse: zone 1's cores buy nodes, and all of them are in play in zone 1
+  check(Prestige.buy('power') and Prestige.buy('archer_a1') and Prestige.buy('archer_a2'), 'the tree is bought with what zone 1 paid')
   local left1 = p.cores
-  check(left1 == 100 - Prestige.spent(p.tree) and left1 == 100 - PRESTIGE_GATE_PRICE - 8 - 9, 'out of its 100')
-  -- zone 2 starts from zone 1's build and has its own cores on top
+  check(left1 == 100 - PRESTIGE_GATE_PRICE - 8 - 9 and Prestige.budget(1) == 100, 'out of its 100')
+  check(Prestige.on('archer_a2', 1) and next(Prestige.off_nodes(1)) == nil and Prestige.damage_mult() == PRESTIGE_GATE_DAMAGE, 'and all of it is in play in zone 1')
+  -- zone 2 pays into the same purse; what is left over from zone 1 is still there
   p.zones[1] = 1
   local r2 = {zone = 2, level = 1, run_cores = 0}
-  check(Prestige.collect(r2, 30) == 30 and p.cores == left1 and Prestige.zone_cores(2) == 30, 'cores from zone 2 are not zone 1\'s to spend')
-  Prestige.select_zone(2)
-  check(Prestige.selected_zone() == 2 and Prestige.has('archer_a2') and p.cores == left1 + 30 and Prestige.budget(2) == 130, 'zone 2 opens with zone 1\'s build and both zones\' cores')
-  check(Prestige.collect(r2, 6) == 6 and p.cores == left1 + 36, 'and what it earns now can be spent at once')
-  check(Prestige.buy('archer_a3') and Prestige.buy('sword') and Prestige.buy('archer_b1') and Prestige.buy('archer_b2') and Prestige.buy('archer_b3'), 'it buys further')
-  check(Prestige.spent(p.tree) > 100 - left1 and Prestige.has('sword') and #Prestige.build_units() == 2, 'on top of zone 1\'s build')
-  local left2 = p.cores
-  -- back in zone 1: its own build, its own cores
-  Prestige.select_zone(1)
-  check(not Prestige.has('sword') and not Prestige.has('archer_a3') and Prestige.has('archer_a2') and p.cores == left1 and #Prestige.build_units() == 1, 'zone 1 is played with zone 1\'s build')
-  check(Prestige.refund('archer_a2') and p.cores == left1 + 9 and Prestige.buy('archer_b1'), 'which can be changed on its own')
-  Prestige.select_zone(2)
-  check(Prestige.has('archer_a2') and Prestige.has('sword') and p.cores == left2, 'without touching zone 2\'s')
-  for z = 1, 2 do Prestige.select_zone(z); check(Prestige.spent(p.tree) + p.cores == Prestige.budget(z), 'zone ' .. z .. ' never spends more than its budget') end
-  -- an old save: its tree and cores carry over, spendable in every zone
+  check(Prestige.collect(r2, 30) == 30 and p.cores == left1 + 30 and Prestige.zone_cores(2) == 30, 'zone 2\'s cores join the unspent ones from zone 1')
+  check(Prestige.budget(2) == 130 and Prestige.budget(1) == 100, 'zone 2 can use everything, zone 1 its own 100')
+  -- spend zone 1's leftovers: still all in play in zone 1
+  local spend = {'archer_a3', 'archer_b1', 'archer_b2', 'archer_b3', 'sword', 'archer_l2', 'archer_l3', 'archer_an', 'archer_bn', 'archer_haste', 'archer_x', 'sword_a1'}
+  local i = 0
+  while Prestige.spent(p.tree) + Prestige.NODE[spend[i + 1]].cost <= 100 do i = i + 1; check(Prestige.buy(spend[i]), 'buys ' .. spend[i]) end
+  check(next(Prestige.off_nodes(1)) == nil and p.cores >= 30, 'nodes bought within zone 1\'s 100 are on in zone 1')
+  -- and then past it, with zone 2's cores
+  local past = {}
+  for k = i + 1, i + 3 do check(Prestige.buy(spend[k]), 'buys ' .. spend[k] .. ' with zone 2\'s cores'); table.insert(past, spend[k]) end
+  check(Prestige.spent(p.tree) > 100 and Prestige.spent(p.tree) + p.cores == 130, 'the tree now costs more than zone 1 paid')
+  for _, id in ipairs(past) do check(Prestige.has(id) and not Prestige.on(id, 1) and Prestige.on(id, 2), id .. ' is held, off in zone 1 and on in zone 2') end
+  check(Prestige.on(spend[i], 1) and Prestige.on('power', 1) and Prestige.on('archer', 1), 'what came before stays on')
+  local n1, n2 = 0, 0
+  for _, u in ipairs(Prestige.build_units(1)) do for _ in pairs(u.items) do n1 = n1 + 1 end end
+  for _, u in ipairs(Prestige.build_units(2)) do for _ in pairs(u.items) do n2 = n2 + 1 end end
+  check(n2 >= n1 and (#Prestige.build_units(2) > #Prestige.build_units(1) or n2 > n1 or Prestige.unit_damage_mult('archer') >= 1), 'a zone 2 run carries more than a zone 1 run')
+  Prestige.set_position(1, 1)
+  local in1 = Prestige.unit_damage_mult('archer') * #Prestige.build_units()
+  Prestige.set_position(2, 1)
+  check(Prestige.on(past[1]) and not Prestige.on(past[1], 1), 'the zone being played decides, unless one is named')
+  Prestige.set_position(1, 1)
+  check(not Prestige.on(past[1]), 'back in zone 1 it is off again')
+  -- handing back an older node lets a newer one back in
+  local cost_before = Prestige.spent(p.tree)
+  check(Prestige.refund(past[3]) and Prestige.refund(past[2]) and Prestige.spent(p.tree) < cost_before, 'handing nodes back')
+  check(Prestige.spent(p.tree) > 100 == (not Prestige.on(past[1], 1)), 'a node is off in zone 1 only while the tree costs more than zone 1 paid')
+  -- an older save, with a tree a zone: the furthest zone's tree is kept
+  state = {prestige = {cores = 5, extra = 10, selected = 1, zones = {1}, zone_cores = {100, 20},
+    builds = {{archer = true, power = true, archer_a1 = true}, {archer = true, power = true, archer_a1 = true, archer_a2 = true, sword = true}}}}
+  state.prestige.tree = state.prestige.builds[1]
+  p = Prestige.data()
+  check(Prestige.has('sword') and Prestige.has('archer_a2') and p.builds == nil and p.extra == nil, 'a save with a tree a zone keeps the furthest one')
+  check(p.cores == 130 - Prestige.spent(p.tree) and Prestige.budget(2) == 130 and Prestige.budget(1) == 110, 'and everything it earned')
+  -- a save from before any of it
   state = {prestige = {cores = 40, tree = {archer = true, power = true, archer_a1 = true}, zones = {}}}
   p = Prestige.data()
-  check(p.extra == 40 + PRESTIGE_GATE_PRICE + 8 and p.cores == 40 and Prestige.has('archer_a1') and Prestige.budget(1) == p.extra and Prestige.zone_cores(1) == 0, 'a save from before keeps what it had')
-  Prestige.select_zone(1)
-  check(p.cores == 40, 'and selecting its zone changes nothing')
+  check(p.cores == 40 and Prestige.has('archer_a1') and Prestige.budget(1) == 40 + PRESTIGE_GATE_PRICE + 8 and Prestige.on('archer_a1', 1), 'an older save keeps what it had, all of it in play')
 end
 
 -- particles to cores: a third, the odd part carried; the boss fills the cap
@@ -370,7 +389,7 @@ end
 Prestige.reset()
 p = Prestige.data()
 check(p.cores == 0 and p.runs == 0 and Prestige.held_count() == 1 and Prestige.has('archer'), 'a reset leaves the free unit and nothing else')
-check(Prestige.budget(3) == 0 and Prestige.zone_cores(1) == 0 and Prestige.selected_zone() == 1, 'no cores in any zone, and zone 1 on show')
+check(Prestige.budget(3) == 0 and Prestige.zone_cores(1) == 0 and #p.order == 1, 'no cores in any zone')
 check(Prestige.highest_unlocked() == 1 and Prestige.best(1) == 0 and Prestige.best(2) == 0 and Prestige.last_run == nil, 'and no zone records')
 
 -- difficulty: a shallow climb inside a zone, a step up at the next
@@ -385,20 +404,14 @@ check(Prestige.hp_mult(2, 5) == PRESTIGE_BOSS_LEVEL_HP * PRESTIGE_ZONE_HP_STEP, 
 check(Prestige.hp_mult(2, 1) > Prestige.hp_mult(1, 5) * 1.2, 'a new zone starts above where the last one ended')
 check(Prestige.hp_mult(3, 1) == PRESTIGE_ENEMY_HP * PRESTIGE_ZONE_HP_STEP^2, 'and each zone is a step on the last')
 
+-- the pickup sound climbs as the quota fills
+check(Prestige.pickup_pitch(0, 12) == PRESTIGE_PICKUP_PITCH.from and Prestige.pickup_pitch(12, 12) == PRESTIGE_PICKUP_PITCH.to and Prestige.pickup_pitch(40, 12) == PRESTIGE_PICKUP_PITCH.to, 'pitch runs from its low to its high at the quota, and no higher')
+check(Prestige.pickup_pitch(6, 12) > Prestige.pickup_pitch(3, 12) and Prestige.pickup_pitch(5, nil) == PRESTIGE_PICKUP_PITCH.from and Prestige.pickup_pitch(nil, 0) == PRESTIGE_PICKUP_PITCH.from, 'rising between, and low where there is no quota')
+
 -- swarmers on a timed level: a handful alive, more as the countdown runs
 check(Prestige.swarm_cap(15, 0) == 8 and Prestige.swarm_cap(15, 1) == 18, 'level 1 has 8 swarmers alive at its start and 18 at its end')
 check(Prestige.swarm_cap(15, 0.5) > Prestige.swarm_cap(15, 0) and Prestige.swarm_cap(15, 0.5) < Prestige.swarm_cap(15, 1), 'climbing between')
 check(Prestige.swarm_cap(22, 1) == 26 and Prestige.swarm_cap(1, 0) == PRESTIGE_SWARM_MIN and Prestige.swarm_cap(15, 7) == 18, 'more on a bigger level, never fewer than the floor, and no more past the end')
--- and each new one comes from the far side of the party from the others
-do
-  local ring = {{x = -40, y = 135}, {x = 520, y = 135}, {x = 240, y = -40}, {x = 240, y = 310}}
-  check(Prestige.surround_point(ring, 240, 135, 100, 135) == ring[2], 'swarm to the left: the next comes from the right')
-  check(Prestige.surround_point(ring, 240, 135, 240, 250) == ring[3], 'swarm below: the next comes from above')
-  check(Prestige.surround_point(ring, 240, 135, nil, nil) == ring[1] and Prestige.surround_point(ring, nil, nil, 1, 1) == ring[1], 'nothing to go by: the first point offered')
-  check(Prestige.surround_point(ring, 240, 135, 240, 135) == ring[1], 'the swarm on top of the party: the same')
-  local cx, cy = Prestige.centre{{x = 0, y = 0}, {x = 10, y = 20}, {}}
-  check(cx == 5 and cy == 10 and Prestige.centre{} == nil, 'the middle of a group')
-end
 
 -- every level of a zone is a wall: it asks for well over the killing of the one before
 for zone = 1, 2 do

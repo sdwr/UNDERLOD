@@ -103,10 +103,10 @@ it is never handed back.
 A zone pays 100 cores at most, ever, pickups and level bonuses together
 (`PRESTIGE_ZONE_CAP`). A third of the particles picked up and of each level's
 bonus is paid as cores (`PRESTIGE_CORE_PAYOUT`), so the cap is several runs;
-beating the zone's boss pays whatever is left of it. And each zone is played with a build of its own,
-bought with that zone's cores and those of the zones before it: the zone
-picker on the tree screen switches builds, and a zone opened for the first
-time starts with the build of the one before. A big enemy drops cores by its
+beating the zone's boss pays whatever is left of it. There is one tree and one purse of cores for every zone, but a zone is
+played with no more of the tree than its own cores and earlier zones' could
+have bought: the newest nodes past that are switched off there (and shown
+dimmed when that zone is picked on the tree screen). A big enemy drops cores by its
 hp, a quarter more per point than a swarmer (`PRESTIGE_BIG_ENEMY_CORES`), and
 special enemies have half their hp (`PRESTIGE_SPECIAL_HP`).
 

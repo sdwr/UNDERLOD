@@ -48,9 +48,9 @@ PRESTIGE_BOSS_LEVEL_HP = 1.5
 -- The most cores a zone ever pays, pickups and level bonuses together, over
 -- every run in it: about ten nodes' worth. Particles still drop and still
 -- count towards a level's quota once it is reached; they are worth nothing.
--- A zone is played with a build of its own, bought with the cores of that
--- zone and the ones before it: what a later zone paid cannot be spent in an
--- earlier one.
+-- There is one tree and one purse of cores for every zone, but a zone is
+-- played with no more of the tree than its own cores and earlier zones'
+-- could have bought: the newest nodes past that are switched off there.
 PRESTIGE_ZONE_CAP = 100
 -- What is picked up and what a level pays are counted in particles; this
 -- share of them is paid as cores (the rest carries over to the next pickup).
@@ -67,10 +67,9 @@ PRESTIGE_CORE_PAYOUT = 1/3
 PRESTIGE_SWARM_ALIVE = {from = 0.5, to = 1.2}
 PRESTIGE_SWARM_MIN = 2
 PRESTIGE_SWARM_SPAWN_GAP = 0.2
--- Where a new one comes from: of this many random points off screen, the one
--- most nearly on the far side of the party from the swarmers already there,
--- so they close in from around the party instead of piling up behind it.
-PRESTIGE_SURROUND_CANDIDATES = 8
+-- The pickup sound's pitch: from the first at none of a level's quota
+-- collected to the second as the quota is met.
+PRESTIGE_PICKUP_PITCH = {from = 0.9, to = 1.8}
 -- The tree's first node, in its middle: every troop's damage times this.
 -- Nothing else in the tree is shown or can be bought until it is held, and
 -- it is never handed back. Its price is in cores as written
@@ -325,21 +324,34 @@ function Prestige.data()
   p.challenges = nil
   p.runs = p.runs or 0
   if type(p.tree) ~= 'table' then p.tree = {} end
-  -- A save from before zones had builds: its tree is zone 1's build, and
-  -- what it had earned is kept as cores every zone can spend.
-  if type(p.builds) ~= 'table' then
-    p.builds = {p.tree}
-    p.selected = 1
-    p.zone_cores = {}
-    p.extra = p.cores + Prestige.spent(p.tree)
-  end
   if type(p.zone_cores) ~= 'table' then p.zone_cores = {} end
-  p.extra = p.extra or 0
-  p.selected = p.selected or 1
-  if type(p.builds[p.selected]) ~= 'table' then p.builds[p.selected] = p.tree end
-  -- p.tree is the selected zone's build, p.cores what is left to spend in it
-  p.tree = p.builds[p.selected]
+  -- A save from when each zone had a tree of its own: the furthest zone's
+  -- is kept, with everything earned less what it cost left to spend.
+  if type(p.builds) == 'table' then
+    local last = 0
+    for zone in pairs(p.builds) do
+      if type(zone) == 'number' and type(p.builds[zone]) == 'table' and zone > last then last = zone end
+    end
+    if last > 0 then p.tree = p.builds[last] end
+    local earned = p.extra or 0
+    for _, paid in pairs(p.zone_cores) do earned = earned + paid end
+    p.cores = math.max(0, earned - Prestige.spent(p.tree))
+    p.builds, p.extra, p.selected, p.order = nil, nil, nil, nil
+  end
   p.tree[Prestige.FREE_NODE] = true
+  -- the order nodes were bought in: every held node once, oldest first
+  -- (put right once for each save loaded)
+  if type(p.order) == 'table' and Prestige.order_checked == p then return p end
+  Prestige.order_checked = p
+  if type(p.order) ~= 'table' then p.order = {} end
+  local listed, order = {}, {}
+  for _, id in ipairs(p.order) do
+    if p.tree[id] and Prestige.NODE[id] and not listed[id] then listed[id] = true; table.insert(order, id) end
+  end
+  for _, node in ipairs(Prestige.NODES) do
+    if p.tree[node.id] and not listed[node.id] then table.insert(order, node.id) end
+  end
+  p.order = order
   return p
 end
 
@@ -356,35 +368,41 @@ end
 function Prestige.zone_cores(zone) return Prestige.data().zone_cores[zone] or 0 end
 function Prestige.zone_cap(zone) return PRESTIGE_ZONE_CAP end
 
--- the cores a zone's build can be bought with: its own and those of the zones before it
+-- What can be in play in a zone: everything ever earned (the cores in hand
+-- and what the tree cost) less what later zones paid. One tree and one
+-- purse serve every zone; a zone just cannot use more than this.
 function Prestige.budget(zone)
   local p = Prestige.data()
-  local sum = p.extra
-  for z = 1, zone do sum = sum + (p.zone_cores[z] or 0) end
+  local sum = p.cores + Prestige.spent(p.tree)
+  for z, paid in pairs(p.zone_cores) do
+    if type(z) == 'number' and z > zone then sum = sum - paid end
+  end
   return sum
 end
 
-function Prestige.selected_zone() return Prestige.data().selected end
-
--- Makes a zone's build the one the tree shows, buys into and runs with. A
--- zone opened for the first time starts with the build of the zone before.
-function Prestige.select_zone(zone)
+-- The held nodes that are switched off in a zone: going through the tree in
+-- the order it was bought, everything from the first node the zone's budget
+-- does not reach. (Nothing is off in the furthest zone played.)
+function Prestige.off_nodes(zone)
   local p = Prestige.data()
-  zone = math.max(1, zone or 1)
-  if not p.builds[zone] then
-    local from = {}
-    for z = zone - 1, 1, -1 do
-      if p.builds[z] then from = p.builds[z]; break end
-    end
-    local copy = {}
-    for id, held in pairs(from) do copy[id] = held end
-    p.builds[zone] = copy
+  local budget = Prestige.budget(zone)
+  local c = Prestige.off_cache
+  if c and c.p == p and c.zone == zone and c.budget == budget and c.count == #p.order and c.last == p.order[#p.order] then return c.off end
+  local off, left, cut_off = {}, budget, false
+  for _, id in ipairs(p.order) do
+    local cost = Prestige.NODE[id].cost
+    if not cut_off and cost <= left then left = left - cost
+    else cut_off = true; off[id] = true end
   end
-  p.selected = zone
-  p.tree = p.builds[zone]
-  p.tree[Prestige.FREE_NODE] = true
-  p.cores = Prestige.budget(zone) - Prestige.spent(p.tree)
-  return p.tree
+  Prestige.off_cache = {p = p, zone = zone, budget = budget, count = #p.order, last = p.order[#p.order], off = off}
+  return off
+end
+
+-- whether a held node is in play: in the zone given, or the one being played
+function Prestige.on(id, zone)
+  if not Prestige.has(id) then return false end
+  if Prestige.debug and not zone then return true end
+  return not Prestige.off_nodes(zone or Prestige.zone)[id]
 end
 
 function Prestige.save()
@@ -431,7 +449,7 @@ end
 -- whether a unit in the party has one of its perk nodes
 function Prestige.unit_has_perk(unit_key, perk)
   if not unit_key or not Prestige.NODE[unit_key .. '_' .. perk] then return false end
-  return Prestige.has(unit_key) and Prestige.has(unit_key .. '_' .. perk)
+  return Prestige.on(unit_key) and Prestige.on(unit_key .. '_' .. perk)
 end
 
 -- what a unit's troops' damage is multiplied by from its damage nodes
@@ -440,7 +458,7 @@ function Prestige.unit_damage_mult(unit_key)
   if not unit_key or not Prestige.NODE[unit_key] then return 1 end
   local mult = 1
   for _, node in ipairs(Prestige.NODES) do
-    if node.kind == 'boost' and node.unit == unit_key and Prestige.has(node.id) then mult = mult + node.amount end
+    if node.kind == 'boost' and node.unit == unit_key and Prestige.on(node.id) then mult = mult + node.amount end
   end
   return mult
 end
@@ -462,7 +480,7 @@ function Prestige.gate_open() return Prestige.has(Prestige.GATE_NODE) end
 
 -- what every troop's damage is multiplied by (combat_stats reads it)
 function Prestige.damage_mult()
-  return Prestige.gate_open() and PRESTIGE_GATE_DAMAGE or 1
+  return Prestige.on(Prestige.GATE_NODE) and PRESTIGE_GATE_DAMAGE or 1
 end
 
 function Prestige.whole_tree_shown()
@@ -498,6 +516,7 @@ function Prestige.buy(id)
   local p = Prestige.data()
   p.cores = p.cores - Prestige.NODE[id].cost
   p.tree[id] = true
+  table.insert(p.order, id)
   Prestige.save()
   return true
 end
@@ -538,6 +557,9 @@ function Prestige.refund(id)
   if not Prestige.can_refund(id) then return false end
   local p = Prestige.data()
   p.tree[id] = nil
+  for i = #p.order, 1, -1 do
+    if p.order[i] == id then table.remove(p.order, i) end
+  end
   p.cores = p.cores + Prestige.NODE[id].cost
   Prestige.save()
   return true
@@ -569,10 +591,10 @@ end
 
 -- The run's units, built from the tree: one per unit hub held, always level
 -- 1, with its troop count, carrying one item per set node held.
-function Prestige.build_units()
+function Prestige.build_units(zone)
   local units = {}
   for _, u in ipairs(Prestige.UNITS) do
-    if Prestige.has(u.key) then
+    if Prestige.on(u.key, zone) then
       -- Plain data only, as the buy screen made them. (Get_Basic_Unit adds a
       -- Color object, and the arena deep-copies units, metatables and all:
       -- a class in there never stops copying.)
@@ -581,7 +603,7 @@ function Prestige.build_units()
       for _, node in ipairs(Prestige.NODES) do
         -- every set node held, however many: set bonuses count the pieces a
         -- unit carries, and are not tied to the six slots the shop had
-        if node.kind == 'item' and node.unit == u.key and Prestige.has(node.id) then
+        if node.kind == 'item' and node.unit == u.key and Prestige.on(node.id, zone) then
           slot = slot + 1
           unit.items[slot] = Prestige.make_item(node.set, slot)
         end
@@ -640,40 +662,18 @@ function Prestige.dmg_mult(zone, index)
   return PRESTIGE_ZONE_DMG_STEP ^ (zone - 1) * PRESTIGE_LEVEL_DMG_GROWTH ^ Prestige.climb(zone, index)
 end
 
+-- the pitch of a pickup with this much of the level's quota collected
+function Prestige.pickup_pitch(collected, quota)
+  local share = (quota and quota > 0) and math.max(0, math.min(1, (collected or 0) / quota)) or 0
+  return PRESTIGE_PICKUP_PITCH.from + (PRESTIGE_PICKUP_PITCH.to - PRESTIGE_PICKUP_PITCH.from) * share
+end
+
 -- how many swarmers may be alive on a timed level: setpoint is the level's
 -- authored swarm, progress how far through its countdown (0 to 1)
 function Prestige.swarm_cap(setpoint, progress)
   progress = math.max(0, math.min(1, progress or 0))
   local share = PRESTIGE_SWARM_ALIVE.from + (PRESTIGE_SWARM_ALIVE.to - PRESTIGE_SWARM_ALIVE.from) * progress
   return math.max(PRESTIGE_SWARM_MIN, math.floor((setpoint or 0) * share + 0.5))
-end
-
--- the middle of a list of things with x and y, or nil for an empty list
-function Prestige.centre(list)
-  local x, y, n = 0, 0, 0
-  for _, o in ipairs(list or {}) do
-    if o.x and o.y then x, y, n = x + o.x, y + o.y, n + 1 end
-  end
-  if n == 0 then return nil end
-  return x / n, y / n
-end
-
--- Of the candidate points, the one most nearly on the far side of the party
--- (px, py) from the swarm (sx, sy). With no party or no swarm to go by, or
--- the two in the same place, the first candidate.
-function Prestige.surround_point(candidates, px, py, sx, sy)
-  if not (px and py and sx and sy) then return candidates[1] end
-  local ax, ay = px - sx, py - sy
-  local al = math.sqrt(ax*ax + ay*ay)
-  if al < 1 then return candidates[1] end
-  local best, best_dot
-  for _, c in ipairs(candidates) do
-    local cx, cy = c.x - px, c.y - py
-    local cl = math.sqrt(cx*cx + cy*cy)
-    local dot = cl > 0 and (ax*cx + ay*cy) / (al*cl) or -1
-    if not best or dot > best_dot then best, best_dot = c, dot end
-  end
-  return best
 end
 
 -- How much killing a timed level asks for: enemy hp times the kills a second
@@ -806,8 +806,7 @@ function Prestige.pay(run, value)
   value = math.max(0, math.min(value, Prestige.zone_cap(zone) - (p.zone_cores[zone] or 0)))
   if value <= 0 then return 0 end
   p.zone_cores[zone] = (p.zone_cores[zone] or 0) + value
-  -- spendable now if the build on show is this zone's or a later one's
-  if p.selected >= zone then p.cores = p.cores + value end
+  p.cores = p.cores + value
   if run then run.run_cores = (run.run_cores or 0) + value end
   return value
 end

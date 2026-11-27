@@ -144,7 +144,7 @@ end
 
 -- a new save: the archer alone, the rest coming up with the ripple
 local start_cores = PRESTIGE_GATE_PRICE + Prestige.NODE['archer_a1'].cost + Prestige.NODE['archer_a2'].cost + 5
-Prestige.data().extra = start_cores
+Prestige.data().cores = start_cores
 screen:on_enter()
 IN_TRANSITION = true
 frame(30)
@@ -175,7 +175,7 @@ click('archer_a2'); frame(40)
 click('archer_a3')
 check(not Prestige.has('archer_a3') and Prestige.cores() == 5, 'the third bead costs more than is left')
 check(played.deny == 1 and screen.toast ~= nil, 'and is refused with a sound and a reason')
-Prestige.data().cores = 100000; Prestige.data().extra = 100000 + Prestige.spent(Prestige.data().tree)
+Prestige.data().cores = 100000
 click('archer_a3'); check(screen.whole and screen.reveal_at ~= nil, 'the fifth node opens the whole tree')
 frame(60 * 7)
 check(played.unlock3 == 1, 'the reveal has its music')
