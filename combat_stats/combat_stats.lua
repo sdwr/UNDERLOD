@@ -589,12 +589,12 @@ end
 
 -- Distance-based cooldown buff: attack cooldown is multiplied by these when
 -- the party is within TIER_TO_DISTANCE of the nearest enemy, so closer is
--- faster (4x at point blank). Only troops with close_range_haste get it: a
+-- faster (1.6x at point blank). Only troops with close_range_haste get it: a
 -- prestige node on the Archer's branch (Helper.Unit:distance_multiplier_for).
 DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER = {
-  [1] = 0.25,
-  [2] = 0.5,
-  [3] = 0.75,
+  [1] = 0.625,
+  [2] = 0.77,
+  [3] = 0.87,
 }
 
 TIER_TO_DISTANCE = {
@@ -818,8 +818,11 @@ _set_unit_base_stats = function(unit)
         unit.base_hp = TROOP_HP
         unit.baseline_hp = unit.base_hp
 
-        -- the prestige tree's first node multiplies every troop's damage
-        unit.base_dmg = TROOP_DAMAGE * ((Prestige and Prestige.damage_mult and Prestige.damage_mult()) or 1)
+        -- the prestige tree's first node multiplies every troop's damage, and
+        -- a unit's damage nodes its own troops'
+        local gate_mult = (Prestige and Prestige.damage_mult and Prestige.damage_mult()) or 1
+        local unit_mult = (Prestige and Prestige.unit_damage_mult and Prestige.unit_damage_mult(unit.character)) or 1
+        unit.base_dmg = TROOP_DAMAGE * gate_mult * unit_mult
         unit.base_mvspd = TROOP_MS
     elseif unit.class == 'regular_enemy' then
         unit.base_hp = SCALED_ENEMY_HP(level, REGULAR_ENEMY_HP)
@@ -830,7 +833,7 @@ _set_unit_base_stats = function(unit)
         unit.baseline_hp = unit.base_hp
         
     elseif unit.class == 'special_enemy' then
-        unit.base_hp = SCALED_ENEMY_HP(level, SPECIAL_ENEMY_HP)
+        unit.base_hp = SCALED_ENEMY_HP(level, SPECIAL_ENEMY_HP) * (PRESTIGE_SPECIAL_HP or 1)
         unit.base_dmg = SCALED_ENEMY_DAMAGE(level, SPECIAL_ENEMY_DAMAGE)
         unit.base_mvspd = SCALED_ENEMY_MS(level, SPECIAL_ENEMY_MS)
         

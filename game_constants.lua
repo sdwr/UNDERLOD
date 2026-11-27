@@ -250,8 +250,9 @@ LEVEL_TO_PERKS = {
   [23] = true,
 }
 
--- Troops in a unit by its level. Levels 1 to 3 are overwritten when the game
--- loads by PRESTIGE_TROOPS in prestige/prestige.lua (3, 5, 7).
+-- Troops in a unit by its level, for units with no troop_count (the debug
+-- arena, old saves). Prestige runs' units carry PRESTIGE_UNIT_TROOPS from
+-- prestige/prestige.lua.
 UNIT_LEVEL_TO_NUMBER_OF_TROOPS = {
   [0] = 3,
   [1] = 3,

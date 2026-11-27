@@ -80,22 +80,35 @@ until the party dies or the boss falls, and then the prestige tree opens.
 Killed enemies drop core particles that a troop picks up by walking near
 them, worth more in later zones. Each non-boss level is a race against a
 countdown (20s, 2s longer each level into the zone): collect the level's quota
-of cores before it runs out and the next level starts in the same arena with
+of cores (12, 4 more each level into the zone) before it runs out and the next level starts in the same arena with
 the countdown full again; run out of time and the run ends. The boss level has
 no countdown and ends with the boss. Clearing a level pays a flat bonus (double
 for the boss), and there is a short pickup window after each level; what is
 left on the floor is lost. Cores are paid every
 run, so any open zone can be farmed; clearing a zone opens the next. The tree
-is the only source of power (units, unit levels and set pieces, one branch per
-unit) and can be respecced freely between runs.
+is the only source of power (units, unit damage and set pieces, one branch per
+unit) and can be respecced freely between runs. Every unit is level 1: the
+Archer is three troops and every other unit one (`PRESTIGE_UNIT_TROOPS`), and
+no node adds troops.
 
-A new save loses on level 1: enemies have ten times their authored hp
-(`PRESTIGE_ENEMY_HP`; three times on a boss level, `PRESTIGE_BOSS_LEVEL_HP`),
-so three bare archers cannot kill a quota of swarmers before the countdown
+A new save clears level 1 and loses on level 2 or 3: enemies have five times
+their authored hp (`PRESTIGE_ENEMY_HP`; one and a half on a boss level,
+`PRESTIGE_BOSS_LEVEL_HP`) and it climbs each level, so by level 3 three bare
+archers cannot kill a quota of swarmers before the countdown
 ends. The tree's first node, in its middle, is Double damage
-(`PRESTIGE_GATE_DAMAGE`, `PRESTIGE_GATE_PRICE`: 3 cores, what that first lost
+(`PRESTIGE_GATE_DAMAGE`, `PRESTIGE_GATE_PRICE`: 2 cores, what that first lost
 level pays). Nothing else in the tree is shown or sold until it is held, and
 it is never handed back.
+
+A zone pays 100 cores at most, ever, pickups and level bonuses together
+(`PRESTIGE_ZONE_CAP`). A third of the particles picked up and of each level's
+bonus is paid as cores (`PRESTIGE_CORE_PAYOUT`), so the cap is several runs;
+beating the zone's boss pays whatever is left of it. And each zone is played with a build of its own,
+bought with that zone's cores and those of the zones before it: the zone
+picker on the tree screen switches builds, and a zone opened for the first
+time starts with the build of the one before. A big enemy drops cores by its
+hp, a quarter more per point than a swarmer (`PRESTIGE_BIG_ENEMY_CORES`), and
+special enemies have half their hp (`PRESTIGE_SPECIAL_HP`).
 
 Every level after that is meant to be a wall the tree breaks one or two nodes
 at a time. Enemy hp climbs 1.5 times a level inside a zone
@@ -104,15 +117,18 @@ at a time. Enemy hp climbs 1.5 times a level inside a zone
 for 1.6 to 1.8 times the killing of the one before. The nodes are sized to
 match: each piece of an arm multiplies what its unit does by 1.3 to 1.5
 (`PRESTIGE_SET_PIECES` replaces the shop's set numbers: Power is +50%, +75%,
-+125% damage), a unit level is two more troops (`PRESTIGE_TROOPS`), and the
-rare nodes that deal a fixed amount of damage deal eight times it
++125% damage), a unit's two spine nodes are +50% and +100% damage for its own
+troops (`PRESTIGE_UNIT_DAMAGE`; x2.5 with both), the Archer's Point blank is up
+to 1.6 times the attack speed close in, and the
+rare nodes that deal a fixed amount of damage deal four times it
 (`PRESTIGE_FIXED_DAMAGE`). Every node after the first costs 8 to 10 cores
 (`PRESTIGE_PRICE`; `PRESTIGE_PRICE_SCALE` moves every price at once).
 
 - `prestige/prestige.lua`: the tree, prices, zones, drops, the survival bonus
   and the difficulty curve. The tuning constants are at the top
   (`PRESTIGE_ZONE_LEVELS`, `PRESTIGE_CORE_DROPS`, `PRESTIGE_ZONE_CORE_VALUE`,
-  `PRESTIGE_LEVEL_SECONDS`, `PRESTIGE_LEVEL_BONUS`, `PRESTIGE_PRICE`,
+  `PRESTIGE_LEVEL_SECONDS`, `PRESTIGE_LEVEL_QUOTA`, `PRESTIGE_LEVEL_BONUS`,
+  `PRESTIGE_UNIT_TROOPS`, `PRESTIGE_UNIT_DAMAGE`, `PRESTIGE_PRICE`,
   `PRESTIGE_PRICE_SCALE`, ...).
 - `prestige/core_particle.lua`: the core particles in the arena.
 - `prestige/prestige_screen.lua`: the screen between runs, drawn at window

@@ -552,7 +552,8 @@ function Spawn_Troops(arena, team, unit, spawn_location)
 
   local team_spawn_location = spawn_location
 
-  local number_of_troops = UNIT_LEVEL_TO_NUMBER_OF_TROOPS[unit.level]
+  -- a prestige run's units carry their troop count; others go by level
+  local number_of_troops = unit.troop_count or UNIT_LEVEL_TO_NUMBER_OF_TROOPS[unit.level]
 
   if unit.troop_hps then
     for i = 1, number_of_troops do
@@ -1070,10 +1071,13 @@ end
 -- until it materializes (after the spawn warning), so subsequent ticks count
 -- it toward its slot and don't overshoot the cap. Shared by the swarmer lane
 -- and the specials queue.
-function SpawnManager:director_spawn(etype, group_size, scatter)
+function SpawnManager:director_spawn(etype, group_size, scatter, location)
   local d = self.spawn_director
   self.wave_spawn_delay = 0
-  if scatter then
+  if location then
+    -- the caller chose where
+    Spawn_Group_With_Location(self.arena, {etype, group_size, 'nil'}, location)
+  elseif scatter then
     -- Scatter: each swarmer at its own pure-random offscreen point (not the
     -- weighted placement), so the group fans in from all sides and these
     -- many cheap spawns don't flood the weighted history used by specials.
@@ -1102,6 +1106,7 @@ end
 function SpawnManager:tick_swarmer_lane(dt, counts)
   local d = self.spawn_director
   if not d.setpoints['swarmer'] then return end
+  if self.level_seconds and Prestige and PRESTIGE_SWARM_ALIVE then return self:tick_swarmer_refill(dt, counts) end
   d.swarmer_next_fire = (d.swarmer_next_fire or 0) - dt
   if d.swarmer_next_fire > 0 then return end
 
@@ -1170,6 +1175,36 @@ function SpawnManager:tick_swarmer_lane(dt, counts)
 
   local j = SPAWN_DIRECTOR_JITTER or 0
   d.swarmer_next_fire = base * mult * (1 + random:float(-j, j))
+end
+
+-- Swarmers on a timed prestige level: a capped number alive, climbing over
+-- the countdown (Prestige.swarm_cap). One comes whenever there is room, so
+-- they are replaced as they are killed and never pile up. Each comes from
+-- the far side of the party from the swarmers already there.
+function SpawnManager:tick_swarmer_refill(dt, counts)
+  local d = self.spawn_director
+  d.swarmer_next_fire = (d.swarmer_next_fire or 0) - dt
+  if d.swarmer_next_fire > 0 then return end
+  d.swarmer_next_fire = PRESTIGE_SWARM_SPAWN_GAP
+  if self:quota_met() then return end
+  local cap = Prestige.swarm_cap(d.setpoints['swarmer'], self:level_progress())
+  if self:director_slot_alive('swarmer', counts) >= cap then return end
+  self:director_spawn('swarmer', 1, false, self:surround_spawn_point())
+  d.swarmer_lane_fired = true
+end
+
+function SpawnManager:surround_spawn_point()
+  local candidates = {}
+  for i = 1, PRESTIGE_SURROUND_CANDIDATES do candidates[i] = Get_Random_Offscreen_Point() end
+  local swarm = {}
+  if self.arena and self.arena.main and main.current.enemies then
+    for _, e in ipairs(self.arena.main:get_objects_by_classes(main.current.enemies)) do
+      if not e.dead and e.type == 'swarmer' then table.insert(swarm, e) end
+    end
+  end
+  local px, py = Prestige.centre(Prestige.living_troops(Helper.Unit.teams))
+  local sx, sy = Prestige.centre(swarm)
+  return Prestige.surround_point(candidates, px, py, sx, sy)
 end
 
 -- Director tick: maintain a per-slot target population, spawning whatever is

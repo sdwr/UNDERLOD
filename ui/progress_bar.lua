@@ -86,14 +86,17 @@ function ProgressBar:draw()
     local base = self.time_left <= PROGRESS_BAR_WARN_SECONDS and red[0] or fg[0]
     self.label_color.r, self.label_color.g, self.label_color.b = base.r, base.g, base.b
     self.label_color.a = math.min(1, self.bgcolor.a or 1)
-    graphics.print_centered(tostring(math.ceil(self.time_left)), pixul_font, self.x + self.shape.w/2 + 14, self.y, 0, 1, 1, nil, nil, self.label_color)
+    graphics.print_centered(tostring(math.ceil(self.time_left)), pixul_font, self.x + self.shape.w/2 + 16, self.y, 0, 1, 1, nil, nil, self.label_color)
 
     local sm = self.parent and self.parent.spawn_manager
     if sm and sm.core_quota then
       local have = math.min(self.parent.level_cores or 0, sm.core_quota)
       self.quota_color = self.quota_color or Color(0.78, 0.62, 1, 1)
       self.quota_color.a = self.label_color.a
-      graphics.print_centered(have .. '/' .. sm.core_quota, pixul_font, self.x - self.shape.w/2 - 22, self.y, 0, 1, 1, nil, nil, self.quota_color)
+      -- right-aligned against the bar's left end, however long it is
+      local quota_text = have .. '/' .. sm.core_quota
+      local quota_w = pixul_font:get_text_width(quota_text)
+      graphics.print_centered(quota_text, pixul_font, self.x - self.shape.w/2 - 8 - quota_w/2, self.y, 0, 1, 1, nil, nil, self.quota_color)
     end
   end
 end

@@ -144,7 +144,7 @@ end
 
 -- a new save: the archer alone, the rest coming up with the ripple
 local start_cores = PRESTIGE_GATE_PRICE + Prestige.NODE['archer_a1'].cost + Prestige.NODE['archer_a2'].cost + 5
-Prestige.data().cores = start_cores
+Prestige.data().extra = start_cores
 screen:on_enter()
 IN_TRANSITION = true
 frame(30)
@@ -175,14 +175,17 @@ click('archer_a2'); frame(40)
 click('archer_a3')
 check(not Prestige.has('archer_a3') and Prestige.cores() == 5, 'the third bead costs more than is left')
 check(played.deny == 1 and screen.toast ~= nil, 'and is refused with a sound and a reason')
-Prestige.data().cores = 100000
+Prestige.data().cores = 100000; Prestige.data().extra = 100000 + Prestige.spent(Prestige.data().tree)
 click('archer_a3'); check(screen.whole and screen.reveal_at ~= nil, 'the fifth node opens the whole tree')
 frame(60 * 7)
 check(played.unlock3 == 1, 'the reveal has its music')
 check(screen:node_alpha('laser_y') == 1, 'and the far end of the tree is up')
 click('archer_an'); check(played.nodeBig == 2, 'a notable rings out')
 click('sword'); click('sword_l2'); click('sword_l3')
-check(Prestige.unit_level('sword') == 3, 'unit levels are bought')
+check(Prestige.unit_damage_mult('sword') == 2.5 and Prestige.unit_damage_mult('archer') == 1, 'damage nodes are bought')
+check(screen:node_title(Prestige.NODE['sword_l2']) == 'Sword damage' and screen:node_effect(Prestige.NODE['sword_l2']) == '+50% damage for the Sword', 'and say what they do')
+check(screen:node_effect(Prestige.NODE['sword_l3']) == '+100% damage for the Sword', 'both of them')
+check(screen:node_effect(Prestige.NODE['sword']) == 'Adds a Sword to your party' and screen:node_effect(Prestige.NODE['archer']) == 'Adds 3 Archers to your party', 'a unit says what it adds')
 
 -- every node's tooltip, held or not
 for _, n in ipairs(Prestige.NODES) do point_at(n.id); frame(2) end
@@ -228,7 +231,8 @@ transition.transition_action()
 check(went and went.name == 'world_manager', 'and goes to the arena')
 check(#went.data.units == 2 and went.data.level == 1 and went.data.run_cores == 0, 'with the party the tree gives')
 check(went.data.zone == 1 and went.data.challenge == nil, 'in the zone that was chosen')
-check(went.data.units[2].character == 'sword' and went.data.units[2].level == 3, 'at the levels bought')
+check(went.data.units[2].character == 'sword' and went.data.units[2].level == 1 and went.data.units[2].troop_count == 1, 'one sword troop, at level 1')
+check(went.data.units[1].troop_count == 3, 'and three archers')
 screen:on_exit()
 check(pointer_shown == false, 'the system pointer is hidden again on the way out')
 

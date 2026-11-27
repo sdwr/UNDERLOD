@@ -148,7 +148,13 @@ function Spawn_Core_Drops(enemy)
   if Prestige.debug or Prestige.is_debug(run.level) then return end
   if not (enemy.x and enemy.y) then return end
   enemy.core_dropped = true
-  for _, value in ipairs(Prestige.drop_values(enemy.class, run.zone or 1)) do
+  -- a swarmer's hp on this level, to measure a big enemy against
+  local swarmer_hp
+  if SCALED_ENEMY_HP and REGULAR_ENEMY_HP and enemy_type_to_stats and enemy_type_to_stats['swarmer'] then
+    swarmer_hp = SCALED_ENEMY_HP(arena.level, REGULAR_ENEMY_HP) * (enemy_type_to_stats['swarmer'].hp or 1)
+  end
+  local count = Prestige.drop_count(enemy.class, enemy.max_hp, swarmer_hp)
+  for _, value in ipairs(Prestige.drop_values(enemy.class, run.zone or 1, count)) do
     CoreParticle{group = arena.effects, x = enemy.x, y = enemy.y, value = value, arena = arena}
   end
 end

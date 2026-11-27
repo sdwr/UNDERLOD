@@ -77,8 +77,9 @@ function Arena:create_walls()
 end
 
 function Arena:create_gold_counter()
-  -- Create gold counter in top left
-  self.gold_counter = GoldCounter{group = self.ui, parent = self,x = GOLD_COUNTER_X_OFFSET, y = LEVEL_MAP_Y_POSITION + 1, offset_x = self.offset_x, offset_y = self.offset_y}
+  -- the run's zone, level and cores: a line of its own under the countdown
+  -- bar, centred (a Text2's x is its middle)
+  self.gold_counter = GoldCounter{group = self.ui, parent = self, x = gw/2, y = LEVEL_MAP_Y_POSITION + 12, offset_x = self.offset_x, offset_y = self.offset_y}
 end
 
 function Arena:create_progress_bar()
@@ -89,7 +90,8 @@ function Arena:create_progress_bar()
   -- Timed levels: the bar fills with the countdown (see ProgressBar:update_countdown).
   if self.spawn_manager and self.spawn_manager.level_seconds then
     self.progress_bar = ProgressBar{
-      group = self.ui, parent = self, w = 300, h = 5,
+      -- narrow enough to leave room at its ends for the quota and the seconds
+      group = self.ui, parent = self, w = 240, h = 5,
       x = gw/2, y = LEVEL_MAP_Y_POSITION, offset_x = self.offset_x, offset_y = self.offset_y,
       progress = 0,
       waves_power = {self.spawn_manager.level_seconds},

@@ -6,7 +6,7 @@
 -- near them, and every level survived pays a flat bonus. Both are paid on
 -- every run, so any zone can be farmed; a cleared zone opens the next.
 -- The tree (prestige_screen.lua) is the only source of power: units, unit
--- levels and set pieces. It can be respecced freely between runs.
+-- damage and set pieces. It can be respecced freely between runs.
 
 Prestige = {}
 
@@ -35,27 +35,61 @@ PRESTIGE_BOSS_LEVEL_CLIMBS = false
 -- How tough everything is before any of that: enemy hp on every level but a
 -- zone's boss level, and on the boss level (the boss and what it summons).
 -- A swarmer has 12.6 hp as authored and an archer's arrow lands for 13.2.
--- At 10 a swarmer takes ten arrows, and three archers land six a second:
--- twelve kills in twenty seconds only if every arrow from the first second
--- finds one, so a new save cannot make level 1's core quota and the first
--- run ends there. With the tree's first node (below) a swarmer takes five.
+-- At 5 a swarmer takes five arrows, and three archers land six a second:
+-- at best 24 kills in level 1's twenty seconds against a quota of 12, so a
+-- new save clears level 1. Level 2 (eight arrows, 16 kills wanted of 16.5
+-- at best) it will mostly lose, and level 3 (eleven arrows, 20 wanted of 13)
+-- it cannot win: the first run ends on level 2 or 3.
 -- The boss level's number is lower: a boss was authored against a party
 -- with no upgrades, and the party that reaches it now has had to buy
 -- several times its starting damage.
-PRESTIGE_ENEMY_HP = 10
-PRESTIGE_BOSS_LEVEL_HP = 3
+PRESTIGE_ENEMY_HP = 5
+PRESTIGE_BOSS_LEVEL_HP = 1.5
+-- The most cores a zone ever pays, pickups and level bonuses together, over
+-- every run in it: about ten nodes' worth. Particles still drop and still
+-- count towards a level's quota once it is reached; they are worth nothing.
+-- A zone is played with a build of its own, bought with the cores of that
+-- zone and the ones before it: what a later zone paid cannot be spent in an
+-- earlier one.
+PRESTIGE_ZONE_CAP = 100
+-- What is picked up and what a level pays are counted in particles; this
+-- share of them is paid as cores (the rest carries over to the next pickup).
+-- At a third, a run that dies on zone 1's second level pays about 12 cores,
+-- on its third about 25, and one that reaches the boss about 60: the cap is
+-- several runs. Beating the zone's boss pays whatever is left of the cap.
+PRESTIGE_CORE_PAYOUT = 1/3
+-- Swarmers on a timed level: only so many are alive at once, and a new one
+-- comes only when there is room (one is killed, or the number has grown).
+-- The number alive climbs over the level's countdown from the first share
+-- of the level's authored swarm (its spawn_director setpoint) to the second,
+-- so a party that cannot kill them faces a handful, not a growing ball.
+-- New ones come one at a time, this many seconds apart at the fastest.
+PRESTIGE_SWARM_ALIVE = {from = 0.5, to = 1.2}
+PRESTIGE_SWARM_MIN = 2
+PRESTIGE_SWARM_SPAWN_GAP = 0.2
+-- Where a new one comes from: of this many random points off screen, the one
+-- most nearly on the far side of the party from the swarmers already there,
+-- so they close in from around the party instead of piling up behind it.
+PRESTIGE_SURROUND_CANDIDATES = 8
 -- The tree's first node, in its middle: every troop's damage times this.
 -- Nothing else in the tree is shown or can be bought until it is held, and
 -- it is never handed back. Its price is in cores as written
 -- (PRESTIGE_PRICE_SCALE is not applied): what a lost first level pays.
 PRESTIGE_GATE_DAMAGE = 2
-PRESTIGE_GATE_PRICE = 3
+PRESTIGE_GATE_PRICE = 2
 -- Core particles dropped by a killed enemy, by its class. Each particle is
 -- worth PRESTIGE_ZONE_CORE_VALUE ^ (zone - 1) cores; one enemy never makes
 -- more than PRESTIGE_MAX_DROP_OBJECTS particles (the rest of the value is
 -- folded into those).
 PRESTIGE_CORE_DROPS = {regular_enemy = 1, special_enemy = 5, miniboss = 10, boss = 40}
 PRESTIGE_ZONE_CORE_VALUE = 3
+-- A big enemy is worth killing: it drops this many particles for each
+-- swarmer's worth of hp it has (never fewer than its class above), so a
+-- point of damage on it pays a quarter more than on a swarmer. Special
+-- enemies (tanks, the small archer, the pulsar and the rest) also have this
+-- share of the hp they would otherwise have.
+PRESTIGE_BIG_ENEMY_CORES = 1.25
+PRESTIGE_SPECIAL_HP = 0.5
 PRESTIGE_MAX_DROP_OBJECTS = 8
 -- A living troop this close (game pixels) pulls a particle in; it is
 -- collected once it is this close to the troop.
@@ -75,9 +109,9 @@ PRESTIGE_LEVEL_SECONDS_STEP = 2
 -- worth more cores and the quota is that much bigger in cores.
 PRESTIGE_LEVEL_QUOTA = 12
 PRESTIGE_LEVEL_QUOTA_STEP = 4
--- Surviving a level pays this many particles' worth; the boss level more.
+-- Surviving a level pays this many particles' worth. (The boss level pays
+-- what is left of the zone's cap.)
 PRESTIGE_LEVEL_BONUS = 15
-PRESTIGE_BOSS_LEVEL_BONUS_MULT = 2
 -- Every node's price in PRESTIGE_PRICE is multiplied by this.
 PRESTIGE_PRICE_SCALE = 1
 -- How long a level waits before enemies come. (After a run's first level:
@@ -129,9 +163,9 @@ PRESTIGE_SET_PIECES = {
 }
 -- Rare nodes whose effect is a fixed amount of damage (the Radiance aura,
 -- meteors, lightning balls, and the constants named below: orbs, turrets,
--- Storm's chain lightning) were authored against enemies with a tenth of
+-- Storm's chain lightning) were authored against enemies with a fifth of
 -- the hp. All of it is multiplied by this.
-PRESTIGE_FIXED_DAMAGE = 8
+PRESTIGE_FIXED_DAMAGE = 4
 PRESTIGE_FIXED_DAMAGE_CONSTANTS = {'ORBITAL_DAMAGE', 'TURRET_DAMAGE', 'SHOCK_PROC_DAMAGE'}
 -- other constants of the game's that a rare node reads, and its words
 PRESTIGE_CONSTANTS = {
@@ -141,8 +175,12 @@ PRESTIGE_CONSTANTS = {
 PRESTIGE_SET_TEXT = {
   resonance = '+50% damage per element afflicting the target (burn/chill/shock)',
 }
--- troops in a unit at level 1, 2 and 3: a unit level is two more
-PRESTIGE_TROOPS = {3, 5, 7}
+-- Troops in each unit. No node adds troops.
+PRESTIGE_UNIT_TROOPS = {archer = 3, sword = 1, shotgun = 1, laser = 1}
+-- What a unit's two damage nodes (_l2, _l3) add to its troops' damage. They
+-- add up (x1.5 with the first, x2.5 with both) and multiply with the first
+-- node and with set pieces.
+PRESTIGE_UNIT_DAMAGE = {0.5, 1.0}
 
 -- where the arena is: enemy scaling reads these (set_position)
 Prestige.zone = 1
@@ -153,8 +191,8 @@ Prestige.GATE_NODE = 'power'
 
 -- ---------------------------------------------------------------- the tree
 -- One quarter of the screen per unit. Each branch: the unit's hub, two arms
--- of three common set pieces ending in a rare set, and a spine of two unit
--- levels with a rare set off each.
+-- of three common set pieces ending in a rare set, and a spine of two damage
+-- nodes with a rare set off each.
 Prestige.UNITS = {
   {key = 'archer',  name = 'Archer',  qx = -1, qy = -1, arm_a = 'damage', note_a = 'multi_shot',     arm_b = 'aspd',      note_b = 'repeat',    leaf_x = 'bloodlust', leaf_y = 'splash',
     -- A perk is a rule of the unit's own, one node hung straight off its hub
@@ -162,7 +200,7 @@ Prestige.UNITS = {
     -- is the close-range attack speed the archer had at 88092b6c: see
     -- DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER and Helper.Unit:distance_multiplier_for.
     perks = {{key = 'haste', name = 'Point blank', x = 20, y = 130,
-      text = 'Attacks faster the closer the party is to an enemy: up to 4 times as fast at point blank'}}},
+      text = 'Attacks faster the closer the party is to an enemy: up to 1.6 times as fast at point blank'}}},
   {key = 'sword',   name = 'Sword',   qx =  1, qy = -1, arm_a = 'heft',   note_a = 'shield',         arm_b = 'fire',      note_b = 'orbital',   leaf_x = 'mend',      leaf_y = 'turret'},
   -- (Frost and Reach are not in the tree: a cold hit only slows, however much
   -- of it there is, and range kills nothing.)
@@ -243,9 +281,9 @@ local function build_tree()
     add_node{id = k .. '_bn', x = x, y = y, kind = 'item', shape = 'notable', unit = k, set = u.note_b, icon = u.note_b, links = {prev}, cost = PRESTIGE_PRICE.notable}
 
     x, y = at(215, 170)
-    add_node{id = k .. '_l2', x = x, y = y, kind = 'level', shape = 'hub', unit = k, level = 2, icon = 'level', links = {k}, cost = PRESTIGE_PRICE.level2}
+    add_node{id = k .. '_l2', x = x, y = y, kind = 'boost', shape = 'hub', unit = k, amount = PRESTIGE_UNIT_DAMAGE[1], icon = 'level', links = {k}, cost = PRESTIGE_PRICE.level2}
     x, y = at(360, 250)
-    add_node{id = k .. '_l3', x = x, y = y, kind = 'level', shape = 'hub', unit = k, level = 3, icon = 'level', links = {k .. '_l2'}, cost = PRESTIGE_PRICE.level3}
+    add_node{id = k .. '_l3', x = x, y = y, kind = 'boost', shape = 'hub', unit = k, amount = PRESTIGE_UNIT_DAMAGE[2], icon = 'level', links = {k .. '_l2'}, cost = PRESTIGE_PRICE.level3}
     x, y = at(190, 268)
     add_node{id = k .. '_x', x = x, y = y, kind = 'item', shape = 'notable', unit = k, set = u.leaf_x, icon = u.leaf_x, links = {k .. '_l2'}, cost = PRESTIGE_PRICE.leaf_x}
     x, y = at(470, 205)
@@ -287,8 +325,66 @@ function Prestige.data()
   p.challenges = nil
   p.runs = p.runs or 0
   if type(p.tree) ~= 'table' then p.tree = {} end
+  -- A save from before zones had builds: its tree is zone 1's build, and
+  -- what it had earned is kept as cores every zone can spend.
+  if type(p.builds) ~= 'table' then
+    p.builds = {p.tree}
+    p.selected = 1
+    p.zone_cores = {}
+    p.extra = p.cores + Prestige.spent(p.tree)
+  end
+  if type(p.zone_cores) ~= 'table' then p.zone_cores = {} end
+  p.extra = p.extra or 0
+  p.selected = p.selected or 1
+  if type(p.builds[p.selected]) ~= 'table' then p.builds[p.selected] = p.tree end
+  -- p.tree is the selected zone's build, p.cores what is left to spend in it
+  p.tree = p.builds[p.selected]
   p.tree[Prestige.FREE_NODE] = true
   return p
+end
+
+-- what a set of held nodes cost
+function Prestige.spent(tree)
+  local sum = 0
+  for _, node in ipairs(Prestige.NODES) do
+    if tree[node.id] then sum = sum + node.cost end
+  end
+  return sum
+end
+
+-- what a zone has paid so far, and the most it ever will
+function Prestige.zone_cores(zone) return Prestige.data().zone_cores[zone] or 0 end
+function Prestige.zone_cap(zone) return PRESTIGE_ZONE_CAP end
+
+-- the cores a zone's build can be bought with: its own and those of the zones before it
+function Prestige.budget(zone)
+  local p = Prestige.data()
+  local sum = p.extra
+  for z = 1, zone do sum = sum + (p.zone_cores[z] or 0) end
+  return sum
+end
+
+function Prestige.selected_zone() return Prestige.data().selected end
+
+-- Makes a zone's build the one the tree shows, buys into and runs with. A
+-- zone opened for the first time starts with the build of the zone before.
+function Prestige.select_zone(zone)
+  local p = Prestige.data()
+  zone = math.max(1, zone or 1)
+  if not p.builds[zone] then
+    local from = {}
+    for z = zone - 1, 1, -1 do
+      if p.builds[z] then from = p.builds[z]; break end
+    end
+    local copy = {}
+    for id, held in pairs(from) do copy[id] = held end
+    p.builds[zone] = copy
+  end
+  p.selected = zone
+  p.tree = p.builds[zone]
+  p.tree[Prestige.FREE_NODE] = true
+  p.cores = Prestige.budget(zone) - Prestige.spent(p.tree)
+  return p.tree
 end
 
 function Prestige.save()
@@ -338,11 +434,20 @@ function Prestige.unit_has_perk(unit_key, perk)
   return Prestige.has(unit_key) and Prestige.has(unit_key .. '_' .. perk)
 end
 
-function Prestige.unit_level(unit_key)
-  local level = 1
-  if Prestige.has(unit_key .. '_l2') then level = level + 1 end
-  if Prestige.has(unit_key .. '_l3') then level = level + 1 end
-  return level
+-- what a unit's troops' damage is multiplied by from its damage nodes
+-- (combat_stats reads it); 1 for a unit not in the tree
+function Prestige.unit_damage_mult(unit_key)
+  if not unit_key or not Prestige.NODE[unit_key] then return 1 end
+  local mult = 1
+  for _, node in ipairs(Prestige.NODES) do
+    if node.kind == 'boost' and node.unit == unit_key and Prestige.has(node.id) then mult = mult + node.amount end
+  end
+  return mult
+end
+
+-- how many troops a unit has
+function Prestige.unit_troops(unit_key)
+  return PRESTIGE_UNIT_TROOPS[unit_key] or 1
 end
 
 function Prestige.touches(id)
@@ -462,8 +567,8 @@ function Prestige.make_item(set_key, slot_index)
   return item
 end
 
--- The run's units, built from the tree: one per unit hub held, at the level
--- its level nodes give, carrying one item per set node held.
+-- The run's units, built from the tree: one per unit hub held, always level
+-- 1, with its troop count, carrying one item per set node held.
 function Prestige.build_units()
   local units = {}
   for _, u in ipairs(Prestige.UNITS) do
@@ -471,7 +576,7 @@ function Prestige.build_units()
       -- Plain data only, as the buy screen made them. (Get_Basic_Unit adds a
       -- Color object, and the arena deep-copies units, metatables and all:
       -- a class in there never stops copying.)
-      local unit = {character = u.key, level = Prestige.unit_level(u.key), xp = 0, reserve = {0, 0}, items = {}}
+      local unit = {character = u.key, level = 1, troop_count = Prestige.unit_troops(u.key), xp = 0, reserve = {0, 0}, items = {}}
       local slot = 0
       for _, node in ipairs(Prestige.NODES) do
         -- every set node held, however many: set bonuses count the pieces a
@@ -535,6 +640,42 @@ function Prestige.dmg_mult(zone, index)
   return PRESTIGE_ZONE_DMG_STEP ^ (zone - 1) * PRESTIGE_LEVEL_DMG_GROWTH ^ Prestige.climb(zone, index)
 end
 
+-- how many swarmers may be alive on a timed level: setpoint is the level's
+-- authored swarm, progress how far through its countdown (0 to 1)
+function Prestige.swarm_cap(setpoint, progress)
+  progress = math.max(0, math.min(1, progress or 0))
+  local share = PRESTIGE_SWARM_ALIVE.from + (PRESTIGE_SWARM_ALIVE.to - PRESTIGE_SWARM_ALIVE.from) * progress
+  return math.max(PRESTIGE_SWARM_MIN, math.floor((setpoint or 0) * share + 0.5))
+end
+
+-- the middle of a list of things with x and y, or nil for an empty list
+function Prestige.centre(list)
+  local x, y, n = 0, 0, 0
+  for _, o in ipairs(list or {}) do
+    if o.x and o.y then x, y, n = x + o.x, y + o.y, n + 1 end
+  end
+  if n == 0 then return nil end
+  return x / n, y / n
+end
+
+-- Of the candidate points, the one most nearly on the far side of the party
+-- (px, py) from the swarm (sx, sy). With no party or no swarm to go by, or
+-- the two in the same place, the first candidate.
+function Prestige.surround_point(candidates, px, py, sx, sy)
+  if not (px and py and sx and sy) then return candidates[1] end
+  local ax, ay = px - sx, py - sy
+  local al = math.sqrt(ax*ax + ay*ay)
+  if al < 1 then return candidates[1] end
+  local best, best_dot
+  for _, c in ipairs(candidates) do
+    local cx, cy = c.x - px, c.y - py
+    local cl = math.sqrt(cx*cx + cy*cy)
+    local dot = cl > 0 and (ax*cx + ay*cy) / (al*cl) or -1
+    if not best or dot > best_dot then best, best_dot = c, dot end
+  end
+  return best
+end
+
 -- How much killing a timed level asks for: enemy hp times the kills a second
 -- its quota needs, in units of an authored enemy's hp a second. Only good for
 -- comparing one level with another (how tall each wall is).
@@ -584,12 +725,21 @@ function Prestige.core_value(zone)
   return math.max(1, math.floor(PRESTIGE_ZONE_CORE_VALUE ^ ((zone or 1) - 1) + 0.5))
 end
 
+-- How many particles' worth an enemy drops: what its class pays, or more for
+-- a big one, by its hp against a swarmer's on the same level (a swarmer is
+-- one). Bosses pay their class.
+function Prestige.drop_count(enemy_class, max_hp, swarmer_hp)
+  local base = PRESTIGE_CORE_DROPS[enemy_class] or 0
+  if base <= 0 or enemy_class == 'boss' or not max_hp or not swarmer_hp or swarmer_hp <= 0 then return base end
+  return math.max(base, math.floor(PRESTIGE_BIG_ENEMY_CORES * max_hp / swarmer_hp + 0.5))
+end
+
 -- The particles an enemy of this class drops in a zone: a list of values,
 -- one per particle, at most PRESTIGE_MAX_DROP_OBJECTS long. The whole drop
 -- is always count * core_value; when it is folded into fewer particles the
 -- odd cores go on the first ones.
-function Prestige.drop_values(enemy_class, zone)
-  local count = PRESTIGE_CORE_DROPS[enemy_class] or 0
+function Prestige.drop_values(enemy_class, zone, count)
+  count = count or PRESTIGE_CORE_DROPS[enemy_class] or 0
   if count <= 0 then return {} end
   local total = count * Prestige.core_value(zone)
   local objects = math.min(count, PRESTIGE_MAX_DROP_OBJECTS)
@@ -638,7 +788,26 @@ function Prestige.collect(run, value)
   value = math.floor((value or 0) + 0.5)
   if value <= 0 then return 0 end
   local p = Prestige.data()
-  p.cores = p.cores + value
+  local zone = run and run.zone or 1
+  -- particles to cores: a share of them, the odd part kept for next time
+  if type(p.part) ~= 'table' then p.part = {} end
+  local due = (p.part[zone] or 0) + value * PRESTIGE_CORE_PAYOUT
+  value = math.floor(due + 1e-9)
+  p.part[zone] = due - value
+  return Prestige.pay(run, value)
+end
+
+-- Pays whole cores for a run's zone, up to what is left of the zone's cap.
+-- Returns what was paid.
+function Prestige.pay(run, value)
+  local p = Prestige.data()
+  local zone = run and run.zone or 1
+  -- a zone pays up to its cap, ever
+  value = math.max(0, math.min(value, Prestige.zone_cap(zone) - (p.zone_cores[zone] or 0)))
+  if value <= 0 then return 0 end
+  p.zone_cores[zone] = (p.zone_cores[zone] or 0) + value
+  -- spendable now if the build on show is this zone's or a later one's
+  if p.selected >= zone then p.cores = p.cores + value end
   if run then run.run_cores = (run.run_cores or 0) + value end
   return value
 end
@@ -657,7 +826,7 @@ end
 
 -- what surviving a level pays; `boss` for the zone's last level
 function Prestige.level_bonus(zone, boss)
-  return PRESTIGE_LEVEL_BONUS * Prestige.core_value(zone) * (boss and PRESTIGE_BOSS_LEVEL_BONUS_MULT or 1)
+  return PRESTIGE_LEVEL_BONUS * Prestige.core_value(zone)
 end
 
 -- the furthest the player has ever got through a zone: the share of its
@@ -703,7 +872,10 @@ function Prestige.level_cleared(run)
   local p = Prestige.data()
   if fraction > (p.zones[zone] or 0) then p.zones[zone] = fraction end
   run.reached = math.max(run.reached or 0, fraction)
-  local bonus = Prestige.collect(run, Prestige.level_bonus(zone, zone_done))
+  -- a level pays its bonus; the zone's boss pays all that is left of its cap
+  local bonus
+  if zone_done then bonus = Prestige.pay(run, Prestige.zone_cap(zone))
+  else bonus = Prestige.collect(run, Prestige.level_bonus(zone)) end
   Prestige.save()
   return {zone = zone, level = level, length = length, zone_done = zone_done, bonus = bonus, run_total = run.run_cores or 0}
 end
@@ -733,9 +905,9 @@ end
 
 -- ---------------------------------------------------------------- the game's numbers, retuned
 -- Writes the tuning at the top of this file over the game's own tables:
--- what a set piece gives and says, the fixed damage of the rare nodes, and
--- how many troops a unit level is. Runs once, when this file loads (after
--- items/items_v2.lua and combat_stats).
+-- what a set piece gives and says, and the fixed damage of the rare nodes.
+-- Runs once, when this file loads (after items/items_v2.lua and
+-- combat_stats).
 function Prestige.install_tuning()
   if Prestige.tuning_installed then return end
   Prestige.tuning_installed = true
@@ -757,10 +929,6 @@ function Prestige.install_tuning()
   for name, value in pairs(PRESTIGE_CONSTANTS) do _G[name] = value end
   for _, name in ipairs(PRESTIGE_FIXED_DAMAGE_CONSTANTS) do
     if type(_G[name]) == 'number' then _G[name] = _G[name] * PRESTIGE_FIXED_DAMAGE end
-  end
-  if type(UNIT_LEVEL_TO_NUMBER_OF_TROOPS) == 'table' then
-    UNIT_LEVEL_TO_NUMBER_OF_TROOPS[0] = PRESTIGE_TROOPS[1]
-    for level, troops in ipairs(PRESTIGE_TROOPS) do UNIT_LEVEL_TO_NUMBER_OF_TROOPS[level] = troops end
   end
 end
 Prestige.install_tuning()

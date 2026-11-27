@@ -73,7 +73,7 @@ function GoldCounter:update_display()
     group = self.group, 
     x = self.x + self.offset_x, 
     y = self.y + self.offset_y, 
-    lines = {{text = run_text, font = pixul_font, alignment = 'left'}}
+    lines = {{text = run_text, font = pixul_font, alignment = 'center'}}
   }
 end
 
