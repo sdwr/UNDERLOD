@@ -410,7 +410,7 @@ function End_Suction(arena)
 
   if arena.spawn_manager.state == 'suction_to_targets' then
     ui_switch1:play{pitch = random:float(1.1, 1.3), volume = 1}
-    arena.spawn_manager.timer = (Prestige.zone_index > 1 and not Prestige.debug) and math.min(TIME_BETWEEN_WAVES, PRESTIGE_LEVEL_START_DELAY) or TIME_BETWEEN_WAVES
+    arena.spawn_manager.timer = TIME_BETWEEN_WAVES
     arena.spawn_manager:change_state('entry_delay')
     if arena.progress_bar then
       arena.progress_bar:begin_fade_in()
@@ -643,39 +643,67 @@ function SpawnManager:init(arena)
     -- Seconds spent in the 'spawning' state; drives the opening grace window
     -- (SPAWN_DIRECTOR_OPENING_GRACE) that holds back non-swarmer slots.
     self.spawning_elapsed = 0
-    -- Non-boss levels run on a countdown (from the moment spawning starts)
-    -- instead of the kill quota. The debug arena keeps its quota.
+    -- A non-boss level is played as waves in one arena: enemies keep coming
+    -- until the party has picked up the wave's quota of cores
+    -- (Prestige.wave_quota); how many are alive at once grows with the
+    -- level's threat. The debug arena keeps its kill quota.
     if not Is_Boss_Level(arena.level) and not Prestige.debug and not Prestige.is_debug(arena.level)
-      and not (self.level_data and self.level_data.debug_spawn_queue) then
-      self.level_seconds = Prestige.level_seconds(Prestige.zone_index)
-      -- The level is won by collecting this many cores before the countdown
-      -- ends; if it ends first the run is over.
-      self.core_quota = Prestige.level_core_quota(Prestige.zone, Prestige.zone_index)
-      arena.level_cores = 0
+      and not (self.level_data and self.level_data.debug_spawn_queue)
+      and self.level_data and self.level_data.spawn_config and self.level_data.spawn_config.spawn_director then
+      self.core_quota = Prestige.wave_quota(arena.level, Prestige.wave)
+      arena.wave_cores = 0
     end
 
     self:init_spawn_pools()
 end
 
--- How far through the level the spawn pacing is, 0 to 1: time on a timed
--- level, kills against the quota otherwise (the debug arena).
+-- How far through the level the spawn pacing is, 0 to 1: the wave's cores
+-- against its quota in a wave, kills against the kill quota otherwise (the
+-- debug arena).
 function SpawnManager:level_progress()
-  if self.level_seconds then
-    return math.min((self.spawning_elapsed or 0) / self.level_seconds, 1)
+  if self.core_quota then
+    return self.core_quota > 0 and math.min((self.arena.wave_cores or 0) / self.core_quota, 1) or 1
   end
   local quota = self.level_data and self.level_data.kill_quota
   return (quota and quota > 0) and math.min((self.wave_kill_power or 0) / quota, 1) or 0
 end
 
--- a timed level's countdown has run out
-function SpawnManager:out_of_time()
-  return self.level_seconds ~= nil and (self.spawning_elapsed or 0) >= self.level_seconds
+-- the level's threat (1 outside a wave's quota mode); it climbs with the
+-- seconds the arena has spent fighting waves (arena.threat_seconds)
+function SpawnManager:threat()
+  if not self.core_quota then return 1 end
+  return Prestige.threat(self.arena.threat_seconds)
 end
 
--- seconds left on a timed level's countdown, or nil
-function SpawnManager:time_left()
-  if not self.level_seconds then return nil end
-  return math.max(0, self.level_seconds - (self.spawning_elapsed or 0))
+-- how many of a director slot other than the swarm may be alive: its
+-- setpoint, grown by threat in a wave
+function SpawnManager:slot_cap(slot)
+  local d = self.spawn_director
+  local sp = (d and d.setpoints[slot]) or 1
+  if not self.core_quota then return sp end
+  return Prestige.slot_cap(sp, self:threat())
+end
+
+-- the swarm's target: by threat in a wave (Prestige.swarm_cap), the
+-- setpoint ramped by progress otherwise
+function SpawnManager:swarm_setpoint(ramp)
+  local d = self.spawn_director
+  if self.core_quota then return Prestige.swarm_cap(d.setpoints['swarmer'], self:threat()) end
+  return math.max(1, (d.setpoints['swarmer'] or 1) * (ramp or 1))
+end
+
+-- enemies alive, and on their way from the director
+function SpawnManager:total_alive(counts)
+  local n = (counts.basics or 0) + (counts.specials or 0) + (counts.small_specials or 0)
+  for _, p in pairs((self.spawn_director and self.spawn_director.pending) or {}) do n = n + p end
+  return n
+end
+
+-- the most enemies alive at once
+function SpawnManager:alive_cap(d)
+  local cap = (d and d.global_cap) or SPAWN_DIRECTOR_GLOBAL_CAP or 9999
+  if self.core_quota then cap = math.min(cap, PRESTIGE_MAX_ALIVE) end
+  return cap
 end
 
 -- Builds the per-pool runtime state from level_data.spawn_config. Each pool
@@ -844,16 +872,24 @@ function SpawnManager:update(dt)
       end
     end
 
+    if self.state == 'spawning' and self.core_quota then
+      -- A wave: threat climbs only while it is fought. It ends the moment
+      -- its quota is collected, with the arena's blast.
+      self.spawning_elapsed = (self.spawning_elapsed or 0) + dt
+      self.arena.threat_seconds = (self.arena.threat_seconds or 0) + dt
+      self:tick_spawn_pools(dt)
+      if self:quota_met() and not self.arena.died then
+        self:change_state('finished')
+        if self.arena.wave_complete then self.arena:wave_complete() end
+      end
+      return
+    end
+
     if self.state == 'spawning' then
       self.spawning_elapsed = (self.spawning_elapsed or 0) + dt
       self:tick_spawn_pools(dt)
       if self:quota_met() then
         if self.pending_spawns <= 0 then self:change_state('waiting_for_clear') end
-      elseif self:out_of_time() then
-        -- The countdown ran out with the quota unmet: the run ends here.
-        self:change_state('finished')
-        self.arena:die('out_of_time')
-        return
       end
     end
 
@@ -873,16 +909,11 @@ function SpawnManager:update(dt)
       end
       local enemies = self.arena.main:get_objects_by_classes(main.current.enemies)
       local enemies_clear = #enemies <= 0
-      -- Timed levels advance the moment the countdown ends (the debug arena
-      -- when its kill_power target is hit); any stragglers are wiped in the
-      -- cinematic cascade below. Boss levels fall through to "all dead".
+      -- The debug arena is done when its kill_power target is hit (any
+      -- stragglers are wiped in the cinematic cascade below). Boss levels
+      -- fall through to "all dead".
       local quota = self.level_data and self.level_data.kill_quota
-      local done
-      if self.level_seconds then
-        done = self:quota_met()
-      else
-        done = (quota and (self.wave_kill_power or 0) >= quota) or (not quota and enemies_clear)
-      end
+      local done = (quota and (self.wave_kill_power or 0) >= quota) or (not quota and enemies_clear)
 
       if done and self.pending_spawns <= 0 then
         if self.arena and self.arena.progress_bar
@@ -918,12 +949,10 @@ function SpawnManager:update(dt)
     end
 end
 
--- On a timed level: enough cores have been collected. Otherwise (the debug
--- arena) the kill quota.
+-- In a wave: its quota of cores is collected. Otherwise (the debug arena)
+-- the kill quota.
 function SpawnManager:quota_met()
-  if self.level_seconds then
-    return (self.arena.level_cores or 0) >= (self.core_quota or 0)
-  end
+  if self.core_quota then return (self.arena.wave_cores or 0) >= self.core_quota end
   local quota = self.level_data and self.level_data.kill_quota
   if not quota then return false end
   return (self.wave_kill_power or 0) >= quota
@@ -1061,7 +1090,7 @@ function SpawnManager:director_resolve_spawn(slot, counts, d, ramp, force_cluste
     -- Specials cap hard at their setpoint: clamp the group so a multi-spawn
     -- type can't overshoot it (min 1 so a fire always produces something).
     local headroom = math.max(1,
-      (d.setpoints['special'] or 1) - self:director_slot_alive('special', counts))
+      self:slot_cap('special') - self:director_slot_alive('special', counts))
     return etype, math.min(Special_Cadence_Group_Size(etype), headroom)
   end
   return slot, 1
@@ -1106,13 +1135,13 @@ end
 function SpawnManager:tick_swarmer_lane(dt, counts)
   local d = self.spawn_director
   if not d.setpoints['swarmer'] then return end
-  if self.level_seconds and Prestige and PRESTIGE_SWARM_ALIVE then return self:tick_swarmer_refill(dt, counts) end
+  if self.core_quota then return self:tick_swarmer_refill(dt, counts) end
   d.swarmer_next_fire = (d.swarmer_next_fire or 0) - dt
   if d.swarmer_next_fire > 0 then return end
 
   local retry = SWARMER_LANE_RETRY or 0.5
   local total_alive = (counts.basics or 0) + (counts.specials or 0) + (counts.small_specials or 0)
-  if self:quota_met() or total_alive >= (d.global_cap or SPAWN_DIRECTOR_GLOBAL_CAP or 9999) then
+  if self:quota_met() or total_alive >= self:alive_cap(d) then
     d.swarmer_next_fire = retry
     return
   end
@@ -1177,18 +1206,21 @@ function SpawnManager:tick_swarmer_lane(dt, counts)
   d.swarmer_next_fire = base * mult * (1 + random:float(-j, j))
 end
 
--- Swarmers on a timed prestige level: a capped number alive, climbing over
--- the countdown (Prestige.swarm_cap). One comes whenever there is room, so
--- they are replaced as they are killed and never pile up.
+-- Swarmers in a wave: a capped number alive, growing with threat
+-- (Prestige.swarm_cap). A clump comes whenever there is room (the game's
+-- own clump sizes, cut to the room there is), so they are replaced as they
+-- are killed, until the wave's quota is collected.
 function SpawnManager:tick_swarmer_refill(dt, counts)
   local d = self.spawn_director
   d.swarmer_next_fire = (d.swarmer_next_fire or 0) - dt
   if d.swarmer_next_fire > 0 then return end
   d.swarmer_next_fire = PRESTIGE_SWARM_SPAWN_GAP
   if self:quota_met() then return end
-  local cap = Prestige.swarm_cap(d.setpoints['swarmer'], self:level_progress())
-  if self:director_slot_alive('swarmer', counts) >= cap then return end
-  self:director_spawn('swarmer', 1, false)
+  local room = math.min(self:swarm_setpoint() - self:director_slot_alive('swarmer', counts), self:alive_cap(d) - self:total_alive(counts))
+  if room <= 0 then return end
+  local size, scatter = roll_swarmer_group_size(not d.swarmer_lane_fired)
+  size = math.max(1, math.min(size, room))
+  self:director_spawn('swarmer', size, scatter)
   d.swarmer_lane_fired = true
 end
 
@@ -1199,8 +1231,7 @@ function SpawnManager:tick_spawn_director(dt, counts)
   d.next_fire = (d.next_fire or 0) - dt
   if d.next_fire > 0 then return end
 
-  local total_alive = (counts.basics or 0) + (counts.specials or 0) + (counts.small_specials or 0)
-  if self:quota_met() or total_alive >= (d.global_cap or SPAWN_DIRECTOR_GLOBAL_CAP or 9999) then
+  if self:quota_met() or self:total_alive(counts) >= self:alive_cap(d) then
     d.next_fire = SPAWN_DIRECTOR_INTERVAL_MIN or 0.2
     return
   end
@@ -1210,9 +1241,9 @@ function SpawnManager:tick_spawn_director(dt, counts)
   local ramp = d.ramp_from + (d.ramp_to - d.ramp_from) * progress
 
   -- Per-slot weights: fractional deficit below setpoint, zero at or above it.
-  -- Non-swarmer slots use their FIXED setpoint — the ramp doesn't apply
-  -- (fractional tanks make no sense) and they never spawn past setpoint; only
-  -- the swarmer lane may exceed its own.
+  -- Non-swarmer slots use their setpoint as a hard cap (slot_cap: grown by
+  -- threat in a wave) — the ramp doesn't apply (fractional tanks make no
+  -- sense); only the swarmer lane may exceed its own.
   -- Swarmers are NOT in this queue — they spawn on their own cadence in
   -- tick_swarmer_lane. They stay in d.setpoints for the tank gate and for the
   -- whole-field pacing math below, so special timing still responds to how
@@ -1220,17 +1251,17 @@ function SpawnManager:tick_spawn_director(dt, counts)
   local weights, total_w = {}, 0
   for slot, base_sp in pairs(d.setpoints) do
     if slot ~= 'swarmer' then
-      local sp = base_sp
+      local sp = self:slot_cap(slot)
       local alive = self:director_slot_alive(slot, counts)
       local w = 0
-      if alive < sp then
+      if sp > 0 and alive < sp then
         local f = alive / sp
         w = (d.fill_gain or SPAWN_DIRECTOR_FILL_GAIN) * (1 - f) ^ (d.fill_exp or SPAWN_DIRECTOR_FILL_EXP)
       end
       -- Tanks escort the swarm: gate them behind swarmer presence so a tank that
       -- dies on a thin field isn't immediately re-picked into a solo rush.
       if slot == 'tank' and w > 0 and d.setpoints['swarmer'] then
-        local sw_sp = math.max(1, d.setpoints['swarmer'] * ramp)
+        local sw_sp = self:swarm_setpoint(ramp)
         local sw_alive = self:director_slot_alive('swarmer', counts)
         if sw_alive < (SPAWN_DIRECTOR_TANK_SWARM_GATE or 0.5) * sw_sp then w = 0 end
       end
@@ -1272,8 +1303,8 @@ function SpawnManager:tick_spawn_director(dt, counts)
   end
   local setpoint_power = 0
   for slot, base_sp in pairs(d.setpoints) do
-    -- Only the swarmer setpoint ramps; specials are fixed counts.
-    local sp = (slot == 'swarmer') and math.max(1, base_sp * ramp) or base_sp
+    -- Only the swarmer setpoint ramps; specials are whole counts.
+    local sp = (slot == 'swarmer') and self:swarm_setpoint(ramp) or self:slot_cap(slot)
     setpoint_power = setpoint_power + sp * self:director_slot_power(slot, d)
   end
   local fill = (setpoint_power > 0) and math.min(alive_power / setpoint_power, 1) or 1
@@ -1292,6 +1323,7 @@ function SpawnManager:tick_special_events(counts)
   for _, ev in ipairs(self.special_events) do
     -- Scheduled beats bypass the specials cap: a moment authored for `at` should
     -- arrive on time, not drift to whenever the field happens to have room.
+    -- (In a wave, `at` is a share of the wave's core quota.)
     if not ev.fired and progress >= ev.at and not self:quota_met() then
       local group_size = ev.group_size or 1
       if type(group_size) == 'function' then group_size = group_size() end
@@ -1537,18 +1569,22 @@ function Spawn_Group_With_Location(arena, group_data, wave_spawn_location, on_fi
         local offset = spawn_offsets[i % #spawn_offsets + 1]
         local location = {x = wave_spawn_location.x + offset.x, y = wave_spawn_location.y + offset.y}
 
+        -- An enemy still on its way when a wave's blast goes off is not sent
+        -- (the blast moves arena.spawn_epoch on).
+        local sm, epoch = arena.spawn_manager, arena.spawn_epoch
         local create_enemy_action = function()
+            sm.pending_spawns = sm.pending_spawns - 1
+            if arena.spawn_epoch ~= epoch then return end
             Spawn_Enemy(arena, type, location, offset, shared_path_heading)
-            arena.spawn_manager.pending_spawns = arena.spawn_manager.pending_spawns - 1
         end
-        arena.spawn_manager.pending_spawns = arena.spawn_manager.pending_spawns + 1
+        sm.pending_spawns = sm.pending_spawns + 1
         
         -- Schedule each enemy spawn using cumulative wave delay
-        local spawn_delay = WAVE_SPAWN_WARNING_TIME + arena.spawn_manager.wave_spawn_delay
+        local spawn_delay = WAVE_SPAWN_WARNING_TIME + sm.wave_spawn_delay
         arena.t:after(spawn_delay, create_enemy_action)
         
         -- Increment wave spawn delay for next enemy
-        arena.spawn_manager.wave_spawn_delay = arena.spawn_manager.wave_spawn_delay + 0.1
+        sm.wave_spawn_delay = sm.wave_spawn_delay + 0.1
     end
 end
 
@@ -1560,13 +1596,15 @@ function Spawn_Group_Scattered(arena, group_data)
 
   for i = 1, amount do
     local location = Get_Offscreen_Spawn_Point()
+    local sm, epoch = arena.spawn_manager, arena.spawn_epoch
     local create_enemy_action = function()
+      sm.pending_spawns = sm.pending_spawns - 1
+      if arena.spawn_epoch ~= epoch then return end
       Spawn_Enemy(arena, type, location)
-      arena.spawn_manager.pending_spawns = arena.spawn_manager.pending_spawns - 1
     end
-    arena.spawn_manager.pending_spawns = arena.spawn_manager.pending_spawns + 1
+    sm.pending_spawns = sm.pending_spawns + 1
 
-    local spawn_delay = WAVE_SPAWN_WARNING_TIME + arena.spawn_manager.wave_spawn_delay
+    local spawn_delay = WAVE_SPAWN_WARNING_TIME + sm.wave_spawn_delay
 
     -- arena.t:after(arena.spawn_manager.wave_spawn_delay, function()
     --   local warning_marker = AnimatedSpawnCircle{
@@ -1579,7 +1617,7 @@ function Spawn_Group_Scattered(arena, group_data)
 
     arena.t:after(spawn_delay, create_enemy_action)
 
-    arena.spawn_manager.wave_spawn_delay = arena.spawn_manager.wave_spawn_delay + 0.1
+    sm.wave_spawn_delay = sm.wave_spawn_delay + 0.1
   end
 end
 

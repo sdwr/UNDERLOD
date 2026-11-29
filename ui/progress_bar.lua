@@ -35,35 +35,49 @@ function ProgressBar:init(args)
   end
 
   self.active_wave = 1
+
+  if self.cores then
+    for _, seg in ipairs(self.segments) do
+      seg.segment_color = Color(0.66, 0.42, 1, self.fade_in and 0 or 1)
+    end
+    self.threat_bg = fg[-10]:clone()
+    self.threat_fill = Color(1, 1, 1, 1)
+    self.label_color = fg[0]:clone()
+    self.quota_color = Color(0.78, 0.62, 1, 1)
+  end
 end
 
 function ProgressBar:update(dt)
   self:update_game_object(dt)
-  if self.timed then self:update_countdown() end
+  if self.cores then self:update_cores(dt) end
 end
 
--- A timed bar is the level's countdown (its parent is the arena): it starts
--- full and drains, blinks in the last seconds, and shows the seconds left on
--- its right. On its left: the cores collected this level against the quota
--- that ends it.
-PROGRESS_BAR_WARN_SECONDS = 5
-CORE_BAR_OFFSET = 9
-CORE_BAR_HEIGHT = 4
-function ProgressBar:update_countdown()
-  local sm = self.parent and self.parent.spawn_manager
+-- A core bar is the level's waves' (its parent is the arena): it fills with
+-- the wave's cores collected against its quota, eased so a pickup is seen to
+-- land, and drains back as the next wave starts. Beside it the threat.
+PROGRESS_BAR_THREAT_GAP = 7
+PROGRESS_BAR_THREAT_RADIUS = 8
+function ProgressBar:update_cores(dt)
+  local arena = self.parent
+  local sm = arena and arena.spawn_manager
   local seg = self.segments[1]
-  if not sm or not sm.level_progress or not seg then return end
-  if sm.state ~= 'finished' and sm.state ~= 'waiting_for_clear' then
-    seg.progress = (1 - sm:level_progress()) * seg.max_progress
+  if not sm or not seg then return end
+  self.quota = sm.core_quota
+  self.collected = math.min(arena.wave_cores or 0, self.quota or 0)
+  local share = (self.quota and self.quota > 0) and self.collected / self.quota or 0
+  self.core_shown = (self.core_shown or 0) + (share - (self.core_shown or 0)) * math.min(1, (dt or 0) * 12)
+  seg.progress = self.core_shown * seg.max_progress
+  self.threat = sm.threat and sm:threat() or 1
+end
+
+-- calm green, through yellow, to red as threat fills
+local function threat_rgb(share)
+  if share < 0.5 then
+    local t = share / 0.5
+    return 0.35 + (1 - 0.35)*t, 0.75 + (0.8 - 0.75)*t, 0.55 + (0.2 - 0.55)*t
   end
-  self.time_left = sm.time_left and sm:time_left() or nil
-  local counting = sm.state == 'spawning' and self.time_left ~= nil
-  self.show_seconds = counting
-  if counting and self.time_left <= PROGRESS_BAR_WARN_SECONDS then
-    self.warn_color = (math.floor(self.time_left*4) % 2 == 0) and red[0] or nil
-  else
-    self.warn_color = nil
-  end
+  local t = (share - 0.5) / 0.5
+  return 1 + (0.95 - 1)*t, 0.8 + (0.2 - 0.8)*t, 0.2
 end
 
 function ProgressBar:begin_fade_in()
@@ -83,35 +97,25 @@ function ProgressBar:draw()
     )
   graphics.pop()
 
-  if self.timed and self.show_seconds and self.time_left then
-    self.label_color = self.label_color or fg[0]:clone()
-    local base = self.time_left <= PROGRESS_BAR_WARN_SECONDS and red[0] or fg[0]
-    self.label_color.r, self.label_color.g, self.label_color.b = base.r, base.g, base.b
-    self.label_color.a = math.min(1, self.bgcolor.a or 1)
-    graphics.print_centered(tostring(math.ceil(self.time_left)), pixul_font, self.x + self.shape.w/2 + 16, self.y, 0, 1, 1, nil, nil, self.label_color)
+  if self.cores and self.quota then
+    local a = math.min(1, self.bgcolor.a or 1)
+    -- the count, right-aligned against the bar's left end
+    self.quota_color.a = a
+    local text = self.collected .. '/' .. self.quota
+    local w = pixul_font:get_text_width(text)
+    graphics.print_centered(text, pixul_font, self.x - self.shape.w/2 - 8 - w/2, self.y, 0, 1, 1, nil, nil, self.quota_color)
 
-    local sm = self.parent and self.parent.spawn_manager
-    if sm and sm.core_quota then
-      local have = math.min(self.parent.level_cores or 0, sm.core_quota)
-      self.quota_color = self.quota_color or Color(0.78, 0.62, 1, 1)
-      self.quota_color.a = self.label_color.a
-      -- the core bar, under the countdown: how much of the quota is collected
-      local bar_y, bar_h = self.y + CORE_BAR_OFFSET, CORE_BAR_HEIGHT
-      self.core_bg = self.core_bg or fg[-10]:clone()
-      self.core_bg.a = self.label_color.a
-      graphics.rectangle(self.x, bar_y, self.shape.w, bar_h, 2, 2, self.core_bg)
-      local share = sm.core_quota > 0 and have / sm.core_quota or 0
-      -- eases towards what is collected, so a pickup is seen to land
-      self.core_shown = (self.core_shown or 0) + (share - (self.core_shown or 0)) * 0.2
-      if self.core_shown > 0.005 then
-        local w = self.shape.w * math.min(1, self.core_shown)
-        graphics.rectangle(self.x - self.shape.w/2 + w/2, bar_y, w, bar_h, 2, 2, self.quota_color)
-      end
-      -- right-aligned against the bar's left end, however long it is
-      local quota_text = have .. '/' .. sm.core_quota
-      local quota_w = pixul_font:get_text_width(quota_text)
-      graphics.print_centered(quota_text, pixul_font, self.x - self.shape.w/2 - 8 - quota_w/2, self.y + CORE_BAR_OFFSET, 0, 1, 1, nil, nil, self.quota_color)
-    end
+    -- the threat: a circle off the bar's right end with its number in it,
+    -- ringed in a colour that goes from calm to red as it climbs
+    local cx, cy, cr = self.x + self.shape.w/2 + PROGRESS_BAR_THREAT_GAP + PROGRESS_BAR_THREAT_RADIUS, self.y, PROGRESS_BAR_THREAT_RADIUS
+    local share = Prestige.threat_share(self.threat)
+    local r, g, b = threat_rgb(share)
+    self.threat_fill.r, self.threat_fill.g, self.threat_fill.b, self.threat_fill.a = r, g, b, a
+    self.threat_bg.a = a
+    graphics.circle(cx, cy, cr + 1.5, self.bgcolor)
+    graphics.circle(cx, cy, cr, self.threat_bg)
+    graphics.circle(cx, cy, cr, self.threat_fill, 1.5)
+    graphics.print_centered(tostring(math.floor((self.threat or 1) + 1e-6)), pixul_font, cx, cy, 0, 1, 1, nil, nil, self.threat_fill)
   end
 end
 
@@ -127,7 +131,7 @@ function ProgressBar:highest_wave_complete()
 end
 
 function ProgressBar:increase_with_particles(roundPower, x, y)
-  if self.timed then return end
+  if self.cores then return end
   local seg = self.segments[self.active_wave] or self.segments[#self.segments]
   if not seg then return end
   seg:create_progress_particle(roundPower, x, y)
@@ -252,7 +256,7 @@ function ProgressBarSegment:draw()
     if progressPct > 0 then
       graphics.rectangle(
         new_center_x, self.y, width, self.shape.h, 
-        4, 4, (self.parent and self.parent.warn_color) or self.segment_color
+        4, 4, self.segment_color
       )
     end
   graphics.pop()

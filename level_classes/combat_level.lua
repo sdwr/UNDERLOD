@@ -22,7 +22,69 @@ function CombatLevel:on_character_selected(character)
   end)
 end
 
-function CombatLevel:level_clear()
+-- A wave's quota is collected (SpawnManager:update). The blast goes off from
+-- the party: a ring that kills every enemy left (they drop nothing), takes
+-- every core still on the floor, with a flash, a shake and a sound; the
+-- party is healed and the fallen brought back. Once the ring is out the next
+-- wave starts in the same arena after a short beat, or, after the level's
+-- last wave, the level is cleared.
+function CombatLevel:wave_complete()
+  if self.died or self.wave_blasting then return end
+  self.wave_blasting = true
+  -- enemies still on their way are not sent
+  self.spawn_epoch = (self.spawn_epoch or 0) + 1
+  local award = Prestige.wave_cleared(main.current)
+  -- the last wave: the win claims the level now, so a death during the
+  -- blast does not count (Arena:die)
+  if award.level_done then self.level_cleared = true end
+
+  local troops = Prestige.living_troops(Helper.Unit.teams)
+  local x, y = gw/2 + self.offset_x, gh/2 + self.offset_y
+  if #troops > 0 then
+    x, y = 0, 0
+    for _, troop in ipairs(troops) do x, y = x + troop.x, y + troop.y end
+    x, y = x/#troops, y/#troops
+  end
+
+  WaveBlast{group = self.effects, x = x, y = y, arena = self, on_done = function()
+    self.wave_blasting = false
+    if self.died or self.dead then return end
+    if award.level_done then
+      self:level_clear(award)
+    else
+      main.current:start_next_wave_in_place()
+    end
+  end}
+  HitCircle{group = self.effects, x = x, y = y, rs = 22, duration = 0.3, color = white[0]}:scale_down(0.3)
+  for i = 1, 14 do
+    HitParticle{group = self.effects, x = x, y = y, color = white[0], v = random:float(120, 220)}
+  end
+  camera:shake(5, 0.4)
+  -- quiet, and pitched up out of the bass
+  if explosion_new then explosion_new:play{pitch = random:float(1.5, 1.65), volume = 0.2} end
+  if self.progress_bar and self.progress_bar.flash_level_complete then
+    self.progress_bar:flash_level_complete()
+  end
+  main.current:restore_party()
+
+  -- One short line, without stopping play: the wave that comes next.
+  if not award.level_done and not award.debug then
+    if self.wave_text then self.wave_text.dead = true end
+    local text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 - 32 + self.offset_y, lines = {
+      {text = '[wavy_mid, yellow]wave ' .. (award.wave + 1) .. '/' .. award.waves, font = fat_font, alignment = 'center'},
+    }}
+    self.wave_text = text
+    self.t:after(1.6, function()
+      text.dead = true
+      if self.wave_text == text then self.wave_text = nil end
+    end)
+  end
+end
+
+-- The level is cleared: its last wave's blast is out (award is what
+-- Prestige.wave_cleared said), or the boss or the debug arena's quota fell
+-- (SpawnManager, with no award yet).
+function CombatLevel:level_clear(award)
   -- Win/lose exclusivity: if the player died first, the clear is void; once
   -- the clear starts, level_cleared suppresses any later death (see
   -- Arena:die) so a projectile landing during the cascade can't show the
@@ -57,28 +119,19 @@ function CombatLevel:level_clear()
   system.save_stats()
   if Check_All_Achievements then Check_All_Achievements() end
   -- Flash the progress bar (spring pulse, brighten, particles) so the level
-  -- completion reads clearly.
-  if self.progress_bar and self.progress_bar.flash_level_complete then
+  -- completion reads clearly. (After the last wave's blast it has flashed.)
+  if not award and self.progress_bar and self.progress_bar.flash_level_complete then
     self.progress_bar:flash_level_complete()
   end
 
-  -- End-of-round payout (flat round gold, boss gold, interest, treasury,
-  -- pickups). gain_gold was previously only reachable through the dead
-  -- door-era quit() path, so none of these ever paid out in this flow.
-  -- (Gold is gone with the shop. Surviving the level pays a flat bonus in
-  -- cores, every time; the rest comes from the particles picked up.)
-  local award = Prestige.level_cleared(main.current)
-  main.current:save_run()
+  -- The run is over: the level is cleared (and saved as such) and the saved
+  -- run with it.
+  award = award or Prestige.wave_cleared(main.current)
+  main.current.run_over = true
+  system.save_run()
   PrestigeAudio.play('level')
-  -- One short line at most: the level moves on at once.
-  local line
-  local bonus = award.bonus or 0
-  local bonus_text = '+' .. bonus .. (bonus == 1 and ' core' or ' cores')
-  if award.zone_done then
-    line = 'zone ' .. award.zone .. ' cleared  ' .. bonus_text
-  elseif bonus > 0 then
-    line = bonus_text
-  end
+  -- One short line.
+  local line = (not award.debug) and ('level ' .. Prestige.level_number(award.level) .. ' cleared') or nil
   if line then
     self.level_clear_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 - 32 + self.offset_y, lines = {
       {text = '[wavy_mid, yellow]' .. line, font = fat_font, alignment = 'center'},
@@ -87,10 +140,9 @@ function CombatLevel:level_clear()
 
   -- Wait until every enemy from the staggered death cascade (scheduled by
   -- SpawnManager — LEVEL_CLEAR_KILL_DELAY + per-enemy offsets) has actually
-  -- died before transitioning. Poll every 0.1s, then hold the pickup window:
-  -- the party can still walk over core particles. When it closes whatever
-  -- is left on the floor is lost.
-  local transition_delay = PRESTIGE_PICKUP_WINDOW or LEVEL_CLEAR_TRANSITION_DELAY or 0.25
+  -- died before transitioning. Poll every 0.1s, then hold so the line can be
+  -- read.
+  local transition_delay = PRESTIGE_WAVE_END_DELAY or LEVEL_CLEAR_TRANSITION_DELAY or 0.25
   local poll_id = 'level_clear_wait_for_enemies'
   self.t:every(0.1, function()
     local enemies = self.main:get_objects_by_classes(main.current.enemies) or {}
@@ -99,12 +151,7 @@ function CombatLevel:level_clear()
       self.t:after(transition_delay, function()
         -- Belt and braces: never transition a dead run.
         if self.died then return end
-        if Clear_Core_Particles then Clear_Core_Particles(self) end
-        Prestige.save()
-        -- Last level: show the run-complete screen instead of transitioning
-        -- to a buy screen that doesn't exist.
-        -- No shop: straight on to the next level, or out to the tree if
-        -- that was the zone's boss.
+        -- No shop: back to the level list.
         main.current:go_to_next_level()
       end)
     end

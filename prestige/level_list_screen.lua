@@ -1,0 +1,564 @@
+-- The level list: the screen the game starts on, and where every run ends.
+-- On the left a grid of tiles, a row of five a track (PRESTIGE_LEVEL_ROWS),
+-- each level shown by its place, 1 to 10: its boss or its waves under the
+-- number, and whether it is locked, open or cleared by how it looks; lines
+-- between the tiles show which level opens which. Under the grid the
+-- selected level's details, its points and the Start level button; on the
+-- right its tree (TreeView, tree_view.lua).
+--
+-- Selecting an open level gives it a fresh tree (the free Archer) and the
+-- level's points (Prestige.level_points); nodes are bought and handed back
+-- in the panel, and Start level (or Enter) plays the level with what is
+-- bought. Drawn at the window's own resolution, with the tree view's fonts
+-- and colours (PrestigeUI).
+
+LevelListScreen = Object:extend()
+LevelListScreen.__class_name = 'LevelListScreen'
+LevelListScreen:implement(State)
+LevelListScreen:implement(GameObject)
+
+local UI = PrestigeUI
+local INK, ink, font, write = UI.INK, UI.ink, UI.font, UI.write
+
+-- the level to select when the screen next opens (Go_To_Level_List)
+local select_next
+
+-- the grid's share of the page's width (the tree has the rest)
+local GRID_SHARE = 0.48
+
+function LevelListScreen:init(name)
+  self:init_state(name)
+  self:init_game_object()
+end
+
+function LevelListScreen:on_enter(from)
+  camera.x, camera.y = gw/2, gh/2
+  set_cursor_simple()
+
+  -- the engine's own layers: only the options menu uses them here
+  self.main = Group()
+  self.effects = Group()
+  self.ui = Group()
+  self.ui_top = Group()
+  self.overlay_ui = Group()
+  self.tutorial = Group()
+  self.options_ui = Group()
+
+  self.time = 0
+  self.opened = false
+  self.transitioning = false
+  self.paused = false
+  self.hovered = nil
+  self.over_start = false
+  self.toast = nil
+  -- how the last run ended, said once
+  self.result = Prestige.last_result
+  Prestige.last_result = nil
+  self.tree = TreeView{on_change = function() self:save_run() end}
+
+  -- What is selected: the level asked for; or a run on its tree not yet
+  -- started (continued from the main menu), with that tree; or the level
+  -- Prestige.default_level picks.
+  local want = select_next
+  select_next = nil
+  local r = Prestige.run
+  if want and Prestige.level_state(want) ~= 'locked' then
+    self:select(want, true)
+  elseif r and r.level and not r.started and Prestige.level_state(r.level) ~= 'locked' then
+    self.selected = r.level
+    self.tree:reveal()
+  else
+    self:select(Prestige.default_level(), false)
+  end
+
+  PrestigeAudio.warm()
+  if main_song_instance then
+    trigger:tween(1, main_song_instance, {volume = 0.2, pitch = 1}, math.linear)
+  end
+end
+
+function LevelListScreen:on_exit()
+  self:show_pointer(false)
+  for _, name in ipairs({'main', 'effects', 'ui', 'ui_top', 'overlay_ui', 'tutorial', 'options_ui'}) do
+    if self[name] then self[name]:destroy() end
+    self[name] = nil
+  end
+  if self.t then self.t:destroy() end
+  self.t = nil
+end
+
+-- The system's pointer is shown while the page is up, with a hand over what
+-- can be clicked.
+function LevelListScreen:show_pointer(on, hand)
+  if self.pointer_on ~= on then
+    self.pointer_on = on
+    input:set_mouse_visible(on or not global_custom_cursor)
+  end
+  local want = on and hand or false
+  if self.pointer_hand ~= want then
+    self.pointer_hand = want
+    pcall(function()
+      if want then love.mouse.setCursor(love.mouse.getSystemCursor('hand')) else love.mouse.setCursor() end
+    end)
+  end
+end
+
+function LevelListScreen:say(text)
+  self.toast = {text = text, at = self.time}
+end
+
+-- The selected level's run, on its tree, is saved so "continue" comes back
+-- to it. Only when the player changes something: a selection or a node.
+function LevelListScreen:save_run()
+  local r = Prestige.run
+  if not r or not r.level then return end
+  local data = Create_Blank_Save_Data()
+  data.level = r.level
+  data.prestige_run = r
+  data.units = Prestige.build_units()
+  data.gold = 0
+  system.save_run(data)
+end
+
+-- A fresh tree for a level, with its points. save: whether the player chose
+-- it (a selection made for them is not saved).
+function LevelListScreen:select(level, save)
+  if Prestige.level_state(level) == 'locked' then
+    PrestigeAudio.play('deny')
+    local need = Prestige.level_requires(level)
+    self:say(need and ('Clear level ' .. Prestige.level_number(need) .. ' first') or 'Locked')
+    return
+  end
+  local r = Prestige.run
+  if level == self.selected and r and r.level == level and not r.started then return end
+  self.selected = level
+  Prestige.end_run()
+  Prestige.new_run(level)
+  self.tree:reveal()
+  if save then
+    PrestigeAudio.play('click')
+    self:save_run()
+  end
+end
+
+-- ---------------------------------------------------------------- layout
+-- Where everything is, in window pixels. `u` is one CSS pixel of the web
+-- page the tree was ported from. The grid's tiles are as wide as its share
+-- of the page allows and at most square; the tree is scaled to fit the rest
+-- of the panel (TreeView:set_rect, up to TREE_VIEW_MAX_SCALE) and centred.
+function LevelListScreen:layout()
+  local W, H = gw*sx, gh*sy
+  local u = math.max(0.75, math.floor(H/1080*4 + 0.5)/4)
+  local L = {W = W, H = H, u = u}
+  L.bw, L.bh = math.min(1840*u, 0.98*W), 0.96*H
+  L.bx, L.by = (W - L.bw)/2, (H - L.bh)/2
+  L.head_y, L.head_h = L.by + 10*u, 38*u
+  local top = L.head_y + L.head_h + 8*u
+  local bottom = L.by + L.bh - 12*u
+  local inner = L.bw - 28*u
+  -- the grid: a row of tiles a track (PRESTIGE_LEVEL_ROWS), the gaps wide
+  -- enough to show the links between them
+  local cols, rows = #PRESTIGE_LEVEL_ROWS[1], #PRESTIGE_LEVEL_ROWS
+  L.gap, L.row_gap = 14*u, 22*u
+  L.grid_x, L.grid_y, L.grid_w = L.bx + 14*u, top, math.floor(inner*GRID_SHARE)
+  L.tile_w = (L.grid_w - (cols - 1)*L.gap) / cols
+  L.tile_h = L.tile_w * 0.92
+  L.tiles = {}
+  local place = 0
+  for r, row in ipairs(PRESTIGE_LEVEL_ROWS) do
+    for c, level in ipairs(row) do
+      place = place + 1
+      L.tiles[place] = {level = level, place = place, row = r, col = c, w = L.tile_w, h = L.tile_h,
+        x = L.grid_x + (c - 1)*(L.tile_w + L.gap), y = top + (r - 1)*(L.tile_h + L.row_gap)}
+    end
+  end
+  L.grid_bottom = top + rows*L.tile_h + (rows - 1)*L.row_gap
+  -- the selected level's details, under the grid
+  L.px, L.pw = L.grid_x, L.grid_w
+  L.py = L.grid_bottom + 16*u
+  L.ph = bottom - L.py
+  L.title_y = L.py + 14*u
+  L.roster_y = L.title_y + font('head', 22*u).h + 6*u
+  L.points_y = L.roster_y + font('text', 13*u).h + 16*u
+  -- Start level, under the points
+  local f = font('bold', 16*u)
+  L.start_label = 'Start level'
+  L.start_w, L.start_h = f:get_text_width(L.start_label) + 48*u, f.h + 20*u
+  L.start_x = L.px + 14*u
+  L.start_y = L.points_y + font('bold', 20*u).h + 14*u
+  L.toast_y = L.start_y + L.start_h + 14*u
+  -- what the level asks and what it opens, under the toast
+  L.info_y = L.toast_y + font('text', 13*u).h + 14*u + 16*u
+  -- the tree, beside it all, scaled to fit (up to TREE_VIEW_MAX_SCALE) and
+  -- centred
+  L.tree_x = L.grid_x + L.grid_w + 14*u
+  L.tree_y = top
+  L.tree_w = L.bx + L.bw - 14*u - L.tree_x
+  L.tree_h = bottom - top
+  self.tree:set_rect(L.tree_x, L.tree_y, L.tree_w, L.tree_h, u)
+  self.L = L
+  return L
+end
+
+-- ---------------------------------------------------------------- input
+-- Plays the selected level with the tree as bought.
+function LevelListScreen:start()
+  if self.transitioning or self.paused then return end
+  local level = self.selected
+  local r = Prestige.run
+  if not level or not r or r.level ~= level or Prestige.level_state(level) == 'locked' then return end
+  self.transitioning = true
+  PrestigeAudio.play('level')
+  ui_switch1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
+  ui_transition1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
+  TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
+    Prestige_Begin_Level()
+  end}
+end
+
+function LevelListScreen:update_list(dt)
+  local L = self:layout()
+  local mx, my = love.mouse.getPosition()
+  self.mx, self.my = mx, my
+  self.hovered = nil
+  for _, tile in ipairs(L.tiles) do
+    if mx >= tile.x and mx <= tile.x + tile.w and my >= tile.y and my <= tile.y + tile.h then self.hovered = tile.level end
+  end
+  self.over_start = mx >= L.start_x and mx <= L.start_x + L.start_w and my >= L.start_y and my <= L.start_y + L.start_h
+  local tree_click = self.tree:update(dt, mx, my, not self.transitioning)
+  local hand = self.over_start or tree_click
+    or (self.hovered ~= nil and self.hovered ~= self.selected and Prestige.level_state(self.hovered) ~= 'locked')
+  self:show_pointer(true, hand)
+
+  if self.transitioning then return end
+  if input.m1.pressed then
+    if self.over_start then self:start()
+    elseif self.hovered then self:select(self.hovered, true)
+    else self.tree:click() end
+  end
+  if input.enter.pressed then self:start() end
+
+  -- a point for testing
+  if (input['lctrl'].down or input['rctrl'].down) and input['g'].pressed and Prestige.run then
+    Prestige.run.points = Prestige.run.points + 1
+    self:save_run()
+  end
+end
+
+function LevelListScreen:update(dt)
+  if main_song_instance and main_song_instance:isStopped() then
+    main_song_instance = title_music:play{volume = 1}
+  end
+
+  self:update_game_object(dt*slow_amount)
+
+  -- The page is not drawn while a wipe is crossing the screen, so its clock
+  -- waits for the wipe to finish.
+  if not IN_TRANSITION then
+    self.opened = true
+    self.time = self.time + dt
+  end
+
+  if not IN_TRANSITION and not self.paused then
+    self:update_list(dt)
+  else
+    self.hovered = nil
+    self.over_start = false
+    self.tree:update(0, nil, nil, false)
+    self:show_pointer(false)
+  end
+  self.options_ui:update(dt*slow_amount)
+
+  if input.escape.pressed and not self.transitioning then
+    if not self.paused then
+      open_options(self)
+    else
+      close_options(self, self.in_tutorial)
+    end
+  end
+end
+
+-- ---------------------------------------------------------------- drawing (window pixels)
+-- the line under the title: how the last run ended, or what to do
+function LevelListScreen:note()
+  local r = self.result
+  local number = r and Prestige.level_number(r.level)
+  if r and r.cleared then
+    local opened = {}
+    for _, level in ipairs(Prestige.levels_opened_by(r.level)) do table.insert(opened, tostring(Prestige.level_number(level))) end
+    local rest
+    if #opened == 0 then rest = '.'
+    elseif #opened == 1 then rest = '. Level ' .. opened[1] .. ' is open.'
+    else rest = '. Levels ' .. table.concat(opened, ', ', 1, #opened - 1) .. ' and ' .. opened[#opened] .. ' are open.' end
+    return 'Level ' .. number .. ' cleared' .. rest, INK.good
+  elseif r and r.waves == 1 then
+    return 'Level ' .. number .. ': the party fell.', INK.bad
+  elseif r then
+    return 'Level ' .. number .. ': the party fell on wave ' .. r.wave .. ' of ' .. r.waves .. '.', INK.bad
+  end
+  return 'Pick a level, spend its points on the tree, and start.', INK.dim
+end
+
+-- what a level is: its boss, or its waves
+local function level_what(level)
+  local boss = Prestige.level_boss(level)
+  return boss and ('Boss: ' .. boss) or (Prestige.level_waves(level) .. ' waves'), boss ~= nil
+end
+
+-- a padlock, centred on (x, y), r its half-width
+local function lock_mark(x, y, r, color, u)
+  graphics.circle(x, y - r*0.55, r*0.62, color, math.max(1, 1.6*u))
+  graphics.rectangle(x, y + r*0.35, r*2, r*1.5, r*0.25, r*0.25, color)
+end
+
+-- a tick, centred on (x, y), r its half-width
+local function check_mark(x, y, r, color, u)
+  graphics.polyline(color, math.max(1.5, 2.6*u), {x - r, y, x - r*0.3, y + r*0.7, x + r, y - r*0.7})
+end
+
+-- One level's tile: its number large, its boss or its waves under it. Locked
+-- is dim with a padlock, open has a bright edge, cleared is filled green
+-- with a tick; a boss level's edge is ember. The selected tile is lit and
+-- has a thick white edge.
+function LevelListScreen:draw_tile(L, tile, up)
+  local u = L.u
+  local level = tile.level
+  local status = Prestige.level_state(level)
+  local locked, cleared = status == 'locked', status == 'cleared'
+  local chosen = self.selected == level
+  local over = self.hovered == level and not locked
+  local boss = Prestige.level_boss(level)
+  local x, y, w, h = tile.x, tile.y, tile.w, tile.h
+  local cx, cy = x + w/2, y + h/2
+  local a = up * (locked and 0.5 or 1)
+
+  local fill = cleared and UI.mix(INK.good, 0.16, INK.panel) or ((chosen or over) and INK.panel3 or INK.panel)
+  if chosen then graphics.rectangle(cx, cy, w + 10*u, h + 10*u, 9*u, 9*u, ink(INK.hot, 0.18*up)) end
+  graphics.rectangle(cx, cy, w, h, 6*u, 6*u, ink(fill, a))
+  local edge, edge_w
+  if chosen then edge, edge_w = INK.white, 3*u
+  elseif locked then edge, edge_w = INK.line, u
+  else edge, edge_w = (boss and INK.ember) or (cleared and INK.good) or INK.hot, (over and 2.5 or 1.5)*u end
+  if boss and not chosen and not locked then edge = INK.ember end
+  graphics.rectangle(cx, cy, w, h, 6*u, 6*u, ink(edge, locked and 0.8*up or up), math.max(1, edge_w))
+
+  -- the number
+  local nf = font('head', math.min(h*0.42, w*0.42))
+  local number_color = locked and INK.dimmer or (cleared and INK.good or INK.hot)
+  write(tostring(tile.place), nf, cx, cy - nf.h*0.62, ink(number_color, a), 'center')
+
+  -- its boss, or its waves
+  local sf = font('bold', math.max(10, math.min(14*u, h*0.11)))
+  local what = boss or (Prestige.level_waves(level) .. ' waves')
+  write(what, sf, cx, cy + nf.h*0.45, ink(boss and INK.ember or INK.dim, a), 'center')
+
+  -- the state's mark, in the top right corner
+  local r = math.max(5, math.min(9*u, h*0.07))
+  local mx, my = x + w - r - 9*u, y + r + 9*u
+  if locked then lock_mark(mx, my, r, ink(INK.dimmer, up), u)
+  elseif cleared then check_mark(mx, my, r, ink(INK.good, up), u) end
+end
+
+-- the selected level's details: its number, what it is and sends, its
+-- points, Start level
+function LevelListScreen:draw_panel(L, up)
+  local u = L.u
+  graphics.rectangle(L.px + L.pw/2, L.py + L.ph/2, L.pw, L.ph, 6*u, 6*u, ink(INK.panel, up))
+  graphics.rectangle(L.px + L.pw/2, L.py + L.ph/2, L.pw, L.ph, 6*u, 6*u, ink(INK.line, up), math.max(1, u))
+  local level = self.selected
+  local r = Prestige.run
+  if not level or not r then return end
+
+  local x = L.px + 14*u
+  local right = L.px + L.pw - 14*u
+  local hf = font('head', 22*u)
+  local title = 'Level ' .. Prestige.level_number(level)
+  write(title, hf, x, L.title_y, ink(INK.hot, up))
+  local bf = font('bold', 15*u)
+  local what, boss = level_what(level)
+  write(what, bf, x + hf:get_text_width(title) + 12*u, L.title_y + (hf.h - bf.h)/2, ink(boss and INK.ember or INK.text, up))
+
+  -- what it sends, as many names as there is room for
+  local tf = font('text', 13*u)
+  local line = ''
+  for _, name in ipairs(Prestige.level_roster(level)) do
+    local try = (#line > 0) and (line .. ', ' .. name) or name
+    if x + tf:get_text_width(try) > right then break end
+    line = try
+  end
+  if #line > 0 then write(line, tf, x, L.roster_y, ink(INK.dim, up)) end
+
+  -- the points
+  local nf = font('bold', 20*u)
+  local mid = L.points_y + nf.h/2
+  local count = tostring(r.points)
+  local rest = ' of ' .. Prestige.level_points(level) .. ' points left'
+  UI.point_mark(x + 6*u, mid, 7*u, up)
+  local px = x + 18*u
+  graphics.gradient_circle(px + nf:get_text_width(count)/2, mid, nf.h*0.9, ink(INK.hot, 0.16*up), ink(INK.hot, 0))
+  write(count, nf, px, L.points_y, ink(INK.hot, up))
+  write(rest, tf, px + nf:get_text_width(count), mid - tf.h/2 + 1*u, ink(INK.dim, up))
+
+  -- Start level
+  local bx, by, bw, bh = L.start_x, L.start_y, L.start_w, L.start_h
+  local lift = self.over_start and 1.18 or 1
+  UI.gradient(bx, by, bw, bh, ink(INK.button_top, up, lift), ink(INK.button_bottom, up, lift))
+  graphics.rectangle(bx + bw/2, by + bh/2, bw, bh, 3*u, 3*u, ink(self.over_start and INK.white or INK.button_line, up), math.max(1, u))
+  local sf = font('bold', 16*u)
+  write(L.start_label, sf, bx + bw/2, by + (bh - sf.h)/2, ink(INK.button_text, up), 'center')
+  write('or press Enter', tf, bx + bw + 14*u, by + (bh - tf.h)/2, ink(INK.dimmer, up))
+
+  -- what it asks, and what clearing it opens
+  local lines = {}
+  local waves = Prestige.level_waves(level)
+  if boss then
+    table.insert(lines, 'One wave: the boss fight.')
+  else
+    local quotas = {}
+    for w = 1, waves do quotas[w] = tostring(Prestige.wave_quota(level, w)) end
+    local list = #quotas > 1 and (table.concat(quotas, ', ', 1, #quotas - 1) .. ' and ' .. quotas[#quotas]) or quotas[1]
+    table.insert(lines, waves .. ' waves: collect ' .. list .. ' cores.')
+  end
+  local opened = {}
+  for _, other in ipairs(Prestige.levels_opened_by(level)) do table.insert(opened, tostring(Prestige.level_number(other))) end
+  if #opened == 1 then table.insert(lines, 'Clearing it opens level ' .. opened[1] .. '.')
+  elseif #opened > 1 then table.insert(lines, 'Clearing it opens levels ' .. table.concat(opened, ', ', 1, #opened - 1) .. ' and ' .. opened[#opened] .. '.')
+  else table.insert(lines, 'The last level of its track.') end
+  local y = L.info_y
+  for _, text in ipairs(lines) do
+    if y + tf.h <= L.py + L.ph - 10*u then write(text, tf, x, y, ink(INK.text, 0.8*up)) end
+    y = y + tf.h + 6*u
+  end
+end
+
+function LevelListScreen:draw_toast(L)
+  local a = UI.toast_alpha(self.toast, self.time)
+  if not a then self.toast = nil; return end
+  UI.toast_box(self.toast.text, L.px + 14*L.u, L.toast_y, a, L.u)
+end
+
+-- The links between tiles: from each level to the one it opens, lit once
+-- that one is open.
+function LevelListScreen:draw_links(L, up)
+  local u = L.u
+  local by_level = {}
+  for _, tile in ipairs(L.tiles) do by_level[tile.level] = tile end
+  for _, tile in ipairs(L.tiles) do
+    local from = by_level[Prestige.level_requires(tile.level) or false]
+    if from then
+      local open = Prestige.level_state(tile.level) ~= 'locked'
+      local color = open and ink(INK.hot, 0.7*up) or ink(INK.line, up)
+      local width = math.max(1, (open and 2.5 or 1.5)*u)
+      if from.row == tile.row then
+        local y = tile.y + tile.h/2
+        graphics.line(from.x + from.w, y, tile.x, y, color, width)
+      else
+        local cx = tile.x + tile.w/2
+        graphics.line(cx, from.y + from.h, cx, tile.y, color, width)
+      end
+    end
+  end
+end
+
+function LevelListScreen:draw_page()
+  local L = self.L or self:layout()
+  local u = L.u
+  local up = math.max(0, math.min(1, self.time / 0.4))
+
+  love.graphics.setLineStyle('smooth')
+  love.graphics.setLineJoin('bevel')
+
+  graphics.rectangle(L.W/2, L.H/2, L.W, L.H, nil, nil, ink(INK.black, 1))
+  -- the box, with its ember edge
+  graphics.rectangle(L.bx + L.bw/2, L.by + L.bh/2, L.bw + 14*u, L.bh + 14*u, 12*u, 12*u, ink(INK.ember, 0.05*up))
+  graphics.rectangle(L.bx + L.bw/2, L.by + L.bh/2, L.bw, L.bh, 8*u, 8*u, ink(INK.box, up))
+  graphics.rectangle(L.bx + L.bw/2, L.by + L.bh/2, L.bw, L.bh, 8*u, 8*u, ink(INK.box_line, up), math.max(1, u))
+
+  -- the title and the note
+  local mid = L.head_y + L.head_h/2
+  local x = L.bx + 14*u
+  local hf = font('head', 22*u)
+  write('Levels', hf, x, mid - hf.h/2, ink(INK.hot, up))
+  x = x + hf:get_text_width('Levels') + 16*u
+  local note, color = self:note()
+  local tf = font('text', 12.5*u)
+  write(note, tf, x, mid - tf.h/2 + 1*u, ink(color, up))
+  local keys = 'Click a node to buy it, a held one to hand it back.'
+  if x + tf:get_text_width(note) + 30*u + tf:get_text_width(keys) < L.bx + L.bw - 14*u then
+    write(keys, tf, L.bx + L.bw - 14*u, mid - tf.h/2 + 1*u, ink(INK.dimmer, up), 'right')
+  end
+
+  self:draw_links(L, up)
+  for _, tile in ipairs(L.tiles) do self:draw_tile(L, tile, up) end
+  self:draw_panel(L, up)
+  self.tree:draw()
+  self:draw_toast(L)
+  self.tree:draw_tooltip()
+
+  love.graphics.setLineJoin('miter')
+  love.graphics.setLineStyle('rough')
+end
+
+-- The game canvas under the page: black, so a wipe crosses black; and the
+-- options menu, which is drawn there.
+function LevelListScreen:draw()
+  graphics.rectangle(gw/2, gh/2, 2*gw, 2*gh, nil, nil, Color(0, 0, 0, 1))
+  if self.paused then
+    graphics.rectangle(gw/2, gh/2, 2*gw, 2*gh, nil, nil, modal_transparent)
+  elseif self.opened then
+    table.insert(full_res_draws, function() self:draw_page() end)
+  end
+  self.options_ui:draw()
+end
+
+-- ---------------------------------------------------------------- getting here, and leaving
+-- Opens the level list: from the main menu, and whenever a run ends. With a
+-- level, that level is selected with a fresh tree.
+function Go_To_Level_List(level)
+  if Kill_All_Cards then Kill_All_Cards() end
+  slow_amount = 1
+  music_slow_amount = 1
+  select_next = level
+  main:add(LevelListScreen'level_list')
+  main:go_to('level_list')
+end
+
+local function go_to_run(run)
+  if Kill_All_Cards then Kill_All_Cards() end
+  slow_amount = 1
+  music_slow_amount = 1
+  camera.x, camera.y = gw/2, gh/2
+  main:add(WorldManager'world_manager')
+  main:go_to('world_manager', run)
+  -- The state just left may have saved its own run as it exited.
+  Save_Run(run)
+end
+
+-- "restart run": the run's level again, back on the level list with a
+-- fresh tree. With no level, the run's own (or Prestige.default_level).
+function Prestige_Start_Run(level)
+  local current = Prestige.run
+  if not level and current and current.level and not Prestige.is_debug(current.level) then level = current.level end
+  if not level or Prestige.level_state(level) == 'locked' then level = Prestige.default_level() end
+  Prestige.end_run()
+  Prestige.last_result = nil
+  Go_To_Level_List(level)
+end
+
+-- Plays the run in play (the selected level, with its tree) from its first
+-- wave: the party built from the tree.
+function Prestige_Begin_Level()
+  local r = Prestige.run
+  if not r or not r.level then
+    Go_To_Level_List()
+    return
+  end
+  Prestige.start_level()
+  local run = Start_New_Run()
+  run.level = r.level
+  run.prestige_run = r
+  run.units = Prestige.build_units()
+  run.gold = 0
+  Save_Run(run)
+  go_to_run(run)
+end

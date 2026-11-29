@@ -650,7 +650,9 @@ unit_stat_multipliers = {
 enemy_type_to_stats = {
     -- hp 0.28 => 12.6 HP at L1: dies to one archer shot (16.5 dmg - def 25
     -- => 13.2 effective) through L3; level scaling makes it 2 shots from L4.
-    ['swarmer'] = { dmg = 0.5, hp = 0.28, mvspd = 1.3},
+    -- mvspd 2.2 => 40 against a troop's 100: closes on a party that stands
+    -- still, easy to walk away from
+    ['swarmer'] = { dmg = 0.5, hp = 0.28, mvspd = 2.2},
     ['hunter_swarmer'] = { dmg = 0.6, hp = 1.4, mvspd = 1.1 },
     -- Tank: slow, chunky body. No attacks, just contact pressure. hp=0.4
     -- on special_enemy base (280) = 112 HP at L1, ~220 at L7 with

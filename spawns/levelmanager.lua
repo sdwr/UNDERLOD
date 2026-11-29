@@ -43,9 +43,8 @@ end
 LEVEL_SPAWN_POOLS = {
   [1] = {
     spawn_director = {
-      -- small_archer from the very start (after the opening grace window) so
-      -- even L1 has one thing a kiting archer can't ignore.
-      setpoints = { swarmer = 15, tank = 1, small_archer = 1 },
+      -- swarmers and a tank: the small archers start on level 2
+      setpoints = { swarmer = 15, tank = 1 },
     },
   },
   [2] = {

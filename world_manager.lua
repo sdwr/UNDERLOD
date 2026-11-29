@@ -28,6 +28,12 @@ function WorldManager:on_enter(from)
   Helper.Unit:enable_unit_controls()
 
 
+  -- the run's tree, saved with the run. The level is always played from
+  -- its first wave, a continued one too.
+  self.prestige_run = Prestige.resume(self.prestige_run)
+  self.prestige_run.level = self.prestige_run.level or self.level
+  Prestige.start_level()
+
   self:create_class_lists()
   self:arena_on_enter()
 
@@ -44,8 +50,7 @@ function WorldManager:on_enter(from)
     
     -- Pass save data to the arena
     if self.current_arena then
-      -- `level` stays what create_arena gave it: the arena plays the authored
-      -- level for this depth, which is not the run's depth past the last one.
+      -- `level` stays what create_arena gave it.
       for _, field in ipairs(EXPECTED_SAVE_FIELDS) do
         if self[field] and field ~= 'level' then
           self.current_arena[field] = self[field]
@@ -114,13 +119,12 @@ end
 function WorldManager:create_arena(level, offset_x)
   local arena_class = CombatLevel
   
-  -- `level` here is the run's place in its zone. The arena plays the authored
-  -- level for that place; enemy scaling reads the zone and place from Prestige.
-  local debug = Prestige.is_debug(level)
-  Prestige.set_position(self.zone or 1, level, debug)
+  -- Enemy scaling reads the level and the run's wave from Prestige.
+  local wave = (self.prestige_run and self.prestige_run.wave) or 1
+  Prestige.set_position(level, wave, Prestige.is_debug(level))
+  self.leaving_level = false
   local arena = arena_class{
-    level = debug and level or Prestige.content_level(self.zone or 1, level),
-    depth = level,
+    level = level,
     x = offset_x,
     offset_x = offset_x,
     offset_y = 0,
@@ -143,8 +147,7 @@ function WorldManager:create_arena(level, offset_x)
     Helper.Unit:update_unit_colors()
     Helper.Unit:all_troops_begin_suction(arena)
 
-    -- Past the first level of a run the party is pulled in without the wait.
-    self.t:after(level > 1 and PRESTIGE_LEVEL_START_DELAY or DELAY_BEFORE_SUCTION, function()
+    self.t:after(DELAY_BEFORE_SUCTION, function()
       arena.spawn_manager:change_state('suction_to_targets')
     end)
 
@@ -424,22 +427,18 @@ function WorldManager:on_exit(to)
   Helper:release()
   set_cursor_simple()
 
-  -- A run that ended in defeat is over: it is not saved to be continued.
-  if self.current_arena and self.current_arena.died then
+  -- A run that ended, in defeat or with its level cleared, is over: it is
+  -- not saved to be continued.
+  if self.run_over or (self.current_arena and self.current_arena.died) then
     system.save_run()
   else
     self:save_run()
   end
 
-  -- Cores picked up since the last save (quitting mid-level) are kept.
-  Prestige.save()
-
   if self.current_arena then
-    Clear_Core_Particles(self.current_arena)
     self.current_arena:destroy()
   end
   if self.next_arena then
-    Clear_Core_Particles(self.next_arena)
     self.next_arena:destroy()
   end
   
@@ -541,80 +540,37 @@ function WorldManager:set_perks(perks)
   self:save_run()
 end
 
--- A cleared level leads straight on to the next, in the same arena: no shop
--- and no wipe in between. The run ends in defeat (Arena:die) or when its
--- zone's boss falls, and either way the prestige tree opens (with a wipe).
+-- The level is cleared (its last wave, a boss, or the debug arena): back to
+-- the level list, with a wipe.
 function WorldManager:go_to_next_level()
   if self.leaving_level then return end
   self.leaving_level = true
   if self.current_arena then
     self.current_arena.transitioning = true
   end
-
-  if Prestige.is_debug(self.level) then
-    TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
-      Go_To_Prestige_Screen()
-    end}
-    return
-  end
-
-  -- The zone's last level: the run is won, and the tree opens with the next
-  -- zone unlocked.
-  if self.level >= Prestige.zone_length(self.zone or 1) then
-    Prestige.bank_run(self)
-    TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
-      Go_To_Prestige_Screen()
-    end}
-    return
-  end
-
-  self:start_next_level_in_place()
+  TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
+    Go_To_Level_List()
+  end}
 end
 
--- The zone's next level begins in the same arena, like the next wave: no
--- wipe, nothing rebuilt, the party stays where it stands. Only what belongs
--- to the level itself is replaced: which authored level the arena plays, its
--- spawn manager and its countdown bar.
-function WorldManager:start_next_level_in_place()
+-- The run's next wave begins in the same arena, straight after the blast:
+-- no wipe, nothing rebuilt, the party stays where it stands. Only the spawn
+-- manager is replaced (with the new wave's quota); the arena's threat
+-- carries on, and the bar reads the new quota by itself.
+function WorldManager:start_next_wave_in_place()
   local arena = self.current_arena
   if not arena or arena.dead or arena.died then return end
-
-  self.level = self.level + 1
-  self.run_cores = self.run_cores or 0
-  self.leaving_level = false
-  Prestige.set_position(self.zone or 1, self.level)
-
-  arena.level = Prestige.content_level(self.zone or 1, self.level)
-  arena.depth = self.level
-  arena.level_cleared = false
-  arena.transitioning = false
-  arena.replay = nil
-  if arena.level_clear_text then
-    arena.level_clear_text.dead = true
-    arena.level_clear_text = nil
-  end
-  if arena.progress_bar then
-    for _, segment in ipairs(arena.progress_bar.segments or {}) do segment.dead = true end
-    arena.progress_bar.dead = true
-    arena.progress_bar = nil
-  end
-
+  local r = Prestige.run_data()
+  Prestige.set_position(arena.level, r.wave, Prestige.is_debug(arena.level))
+  arena.wave_cores = 0
   arena:init_spawn_manager()
-  arena:create_progress_bar()
-  -- No walk-in this time: the party is already on the field, so the level
-  -- goes straight to its short wait before enemies come.
-  arena.spawn_manager.timer = PRESTIGE_LEVEL_START_DELAY
+  arena.spawn_manager.timer = PRESTIGE_WAVE_START_DELAY
   arena.spawn_manager:change_state('entry_delay')
-  if arena.progress_bar then arena.progress_bar:begin_fade_in() end
-
-  if PRESTIGE_RESTORE_BETWEEN_LEVELS then self:restore_party() end
-
-  self:save_run()
 end
 
--- Brings the party back to full between levels: everyone standing is
--- healed, and the fallen stand up again beside their unit (or beside the
--- rest of the party, if their whole unit fell), one after another.
+-- Brings the party back to full: everyone standing is healed, and the
+-- fallen stand up again beside their unit (or beside the rest of the party,
+-- if their whole unit fell), one after another.
 function WorldManager:restore_party()
   local arena = self.current_arena
   local cx, cy, standing = 0, 0, 0

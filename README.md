@@ -74,69 +74,126 @@ s makes sweep spell
 
 ### Prestige loop
 
-There is no shop. The game is a row of zones: a handful of levels with a boss
-at the end. A run starts at a zone's first level and plays level after level
-until the party dies or the boss falls, and then the prestige tree opens.
-Killed enemies drop core particles that a troop picks up by walking near
-them, worth more in later zones. Each non-boss level is a race against a
-countdown (20s, 2s longer each level into the zone): collect the level's quota
-of cores (12, 4 more each level into the zone) before it runs out and the next level starts in the same arena with
-the countdown full again; run out of time and the run ends. The boss level has
-no countdown and ends with the boss. Clearing a level pays a flat bonus (double
-for the boss), and there is a short pickup window after each level; what is
-left on the floor is lost. Cores are paid every
-run, so any open zone can be farmed; clearing a zone opens the next. The tree
-is the only source of power (units, unit damage and set pieces, one branch per
-unit) and can be respecced freely between runs. Every unit is level 1: the
-Archer is three troops and every other unit one (`PRESTIGE_UNIT_TROOPS`), and
-no node adds troops.
+There is no shop. The game starts on the level list: ten levels in two
+tracks of five (`PRESTIGE_LEVEL_ROWS`), numbered 1 to 10 by their place. The
+first track plays authored levels 1, 2, 3, 4 and the Stompy boss (authored
+6); the second authored 7, 8, 9, 10 and the Dragon boss (authored 11).
+Authored level 5 is not played. Everything the player reads shows the place
+number (`Prestige.level_number`); cleared levels are saved by their authored
+number. Place 1 is open on a new save; clearing it opens both 2 and 6, and
+along each track clearing a level opens the next (`PRESTIGE_LEVEL_UNLOCK`).
+Which levels are cleared, and the last level played, are the only things
+kept between runs.
 
-A new save clears level 1 and loses on level 2 or 3: enemies have five times
-their authored hp (`PRESTIGE_ENEMY_HP`; one and a half on a boss level,
-`PRESTIGE_BOSS_LEVEL_HP`) and it climbs each level, so by level 3 three bare
-archers cannot kill a quota of swarmers before the countdown
-ends. The tree's first node, in its middle, is Double damage
-(`PRESTIGE_GATE_DAMAGE`, `PRESTIGE_GATE_PRICE`: 2 cores, what that first lost
-level pays). Nothing else in the tree is shown or sold until it is held, and
-it is never handed back.
+**Before a level: the tree.** The level list shows the levels as a grid of
+tiles, a row a track, with lines between them showing what opens what (lit
+once the next is open); a tile is dim with a padlock while locked, has a
+bright edge when open, is green with a tick when cleared, and a boss's edge
+is ember. Under the grid are the selected level's details (what it is and
+sends, its points and "Start level", or enter); on the right its prestige
+tree, drawn at up to `TREE_VIEW_MAX_SCALE` (1.5). The level selected when
+the list opens is the last one played if it is still open, otherwise the
+lowest open level not yet cleared. Selecting an open level gives it a fresh
+tree (the free Archer, three troops) and the level's points by its column:
+`PRESTIGE_LEVEL_POINTS.base` (2) in the first column and `.per_level` (1)
+more each column to the right, the same on both tracks (2, 3, 4, 5 and 6 for
+the boss). Selecting another level throws the tree away and starts a fresh
+one. Every node costs a point
+(`PRESTIGE_NODE_PRICE`; the Archer is free) and a held node can be handed back
+for it. The whole tree is shown; the centre node, +20% damage
+(`PRESTIGE_GATE_DAMAGE` = 1.2), must be bought before anything else and is
+never handed back. Points left unspent are allowed and lost. No points are earned
+during a level.
 
-A zone pays 100 cores at most, ever, pickups and level bonuses together
-(`PRESTIGE_ZONE_CAP`). A third of the particles picked up and of each level's
-bonus is paid as cores (`PRESTIGE_CORE_PAYOUT`), so the cap is several runs;
-beating the zone's boss pays whatever is left of it. There is one tree and one purse of cores for every zone, but a zone is
-played with no more of the tree than its own cores and earlier zones' could
-have bought: the newest nodes past that are switched off there (and shown
-dimmed when that zone is picked on the tree screen). A big enemy drops cores by its
-hp, a quarter more per point than a swarmer (`PRESTIGE_BIG_ENEMY_CORES`), and
-special enemies have half their hp (`PRESTIGE_SPECIAL_HP`).
+**A level** is three waves (`PRESTIGE_LEVEL_WAVES`; `PRESTIGE_LEVEL_WAVES_BY_LEVEL` gives a level its own number) played one after another in
+the same arena; a boss level is one wave, the boss fight. Killed enemies drop
+core particles (`PRESTIGE_CORE_DROPS` by class; a big enemy
+`PRESTIGE_BIG_ENEMY_CORES` per swarmer's worth of hp, folded into at most
+`PRESTIGE_MAX_DROP_OBJECTS` particles); a troop that walks within
+`PRESTIGE_PICKUP_RADIUS` pulls them in. A wave ends the moment the party has
+picked up its quota: `PRESTIGE_WAVE_QUOTA` (20) on wave 1 and
+`PRESTIGE_WAVE_QUOTA_STEP` (8) more each wave. The pickup sound rises in pitch
+as the quota fills (`PRESTIGE_PICKUP_PITCH`). Cores are only the objective:
+nothing is kept. Enemies keep coming until the quota is met; a level's
+one-shot specials (the pulsar on level 2) come once a wave at their `at`
+share of the quota.
 
-Every level after that is meant to be a wall the tree breaks one or two nodes
-at a time. Enemy hp climbs 1.5 times a level inside a zone
-(`PRESTIGE_LEVEL_HP_GROWTH`) and 7 times at each new zone
-(`PRESTIGE_ZONE_HP_STEP`), so with the quota growing as well each level asks
-for 1.6 to 1.8 times the killing of the one before. The nodes are sized to
-match: each piece of an arm multiplies what its unit does by 1.3 to 1.5
-(`PRESTIGE_SET_PIECES` replaces the shop's set numbers: Power is +50%, +75%,
-+125% damage), a unit's two spine nodes are +50% and +100% damage for its own
-troops (`PRESTIGE_UNIT_DAMAGE`; x2.5 with both), the Archer's Point blank is up
-to 1.6 times the attack speed close in, and the
-rare nodes that deal a fixed amount of damage deal four times it
-(`PRESTIGE_FIXED_DAMAGE`). Every node after the first costs 8 to 10 cores
-(`PRESTIGE_PRICE`; `PRESTIGE_PRICE_SCALE` moves every price at once).
+**The blast.** When a wave's quota is met a ring goes out from the party
+(`WaveBlast`, `PRESTIGE_BLAST_SECONDS`): every enemy it passes dies and drops
+nothing, every core left on the floor goes, enemies still on their way are
+not sent, and the party is healed and the fallen brought back. A line says
+the next wave, and it starts `PRESTIGE_WAVE_START_DELAY` later in the same
+arena. After the last wave the same blast clears the level, which opens the
+next, and the level list comes back (`PRESTIGE_WAVE_END_DELAY` later). If the
+party dies the run is over. There is no timer.
 
-- `prestige/prestige.lua`: the tree, prices, zones, drops, the survival bonus
-  and the difficulty curve. The tuning constants are at the top
-  (`PRESTIGE_ZONE_LEVELS`, `PRESTIGE_CORE_DROPS`, `PRESTIGE_ZONE_CORE_VALUE`,
-  `PRESTIGE_LEVEL_SECONDS`, `PRESTIGE_LEVEL_QUOTA`, `PRESTIGE_LEVEL_BONUS`,
-  `PRESTIGE_UNIT_TROOPS`, `PRESTIGE_UNIT_DAMAGE`, `PRESTIGE_PRICE`,
-  `PRESTIGE_PRICE_SCALE`, ...).
-- `prestige/core_particle.lua`: the core particles in the arena.
-- `prestige/prestige_screen.lua`: the screen between runs, drawn at window
-  resolution. `prestige/svg_path.lua` reads its icons.
-- `prestige/prestige_audio.lua`: its sounds, synthesised (ported from smeltworks-idle).
-- `ctrl+g` on the prestige screen gives 100 cores.
-- Tests (plain Lua, no LOVE): `lua tests/prestige_tree.lua` and
-  `lua tests/prestige_screen_smoke.lua` from the repo root.
+**Threat.** Threat is 1 when a level starts and climbs by 1 every
+`PRESTIGE_THREAT_SECONDS` (45) spent fighting its waves (not the walk-in, the
+blast or the beat after it); it carries on from wave to wave, so clearing
+waves quickly keeps it low. Swarmers alive at once are the level's authored
+swarm (its `spawn_director` setpoint) times `PRESTIGE_SWARM_ALIVE.base` (0.8)
+times threat (12 on level 1 to start), never fewer than `PRESTIGE_SWARM_MIN`,
+arriving in clumps (`SWARMER_GROUP_MIX`) at most every
+`PRESTIGE_SWARM_SPAWN_GAP` seconds. The director's other slots (tanks, small
+archers, specials) may have `floor(setpoint * (1 + (threat - 1) *
+PRESTIGE_THREAT_SLOT_SHARE))` alive. No more than `PRESTIGE_MAX_ALIVE` enemies
+are alive at once.
+
+**The HUD** at the top: the wave's core bar with "collected/quota" at its left
+end, the threat as a circle with its number in it at the bar's right end
+(ringed green to red, red at `PRESTIGE_THREAT_FULL`), and the line "level N
+wave W/3" under the bar. A boss level shows only the line.
+
+Difficulty: enemy hp is twice the authored curve on a level's first wave
+(`PRESTIGE_WAVE_HP`) and the same on every wave after (`PRESTIGE_WAVE_HP_GROWTH`, 1);
+a boss level's one wave is 1.5 (`PRESTIGE_BOSS_LEVEL_HP`). Enemy damage is as
+authored (`PRESTIGE_ENEMY_DAMAGE`). Special enemies have half their hp
+(`PRESTIGE_SPECIAL_HP`).
+
+The tree is the Archer's alone for now (`Prestige.UNITS`, 15 nodes),
+centred on the +20% damage node and radiating out from it
+(`Prestige.LAYOUT`): the Archer hub just above it, Power (three beads, then
+Multi-shot) down and to the right, Swift (three beads, then Repeat) down and
+to the left, the damage spine straight up with Bloodlust and Splash off it,
+and Point blank beside the hub. The steps are small: each Power piece is +20%
+damage (1.2, 1.4, 1.6 times), each Swift piece +15% attack speed (1.15, 1.3,
+1.45 times), Repeat repeats 20% of attacks (`PRESTIGE_SET_PIECES` replaces
+the shop's set numbers), and the two spine nodes are +20% each for the
+Archer's own troops (`PRESTIGE_UNIT_DAMAGE`; x1.4 with both). Point blank is
+up to 1.6 times the attack speed close in, and the rare nodes that deal a
+fixed amount of damage deal 1.6 times it (`PRESTIGE_FIXED_DAMAGE`, following
+the first wave's hp). The Archer is level 1 and three troops
+(`PRESTIGE_UNIT_TROOPS`). Another unit is one row of `Prestige.UNITS` (with
+its own `Prestige.LAYOUT` table, or placed in its quarter by `qx`, `qy`) and
+a bigger `Prestige.VIEW`; a party is three units at most.
+
+Saves: the run (`run.prestige_run`) keeps its level, wave, points, tree and
+whether the level was started. A selection on the level list is saved when
+the player picks a level or changes the tree. "Continue" on the main menu: a
+level not started comes back selected on the level list with its tree; a
+level started is played again from wave 1 with the same tree (points spent
+stay spent). Death and a cleared level clear the saved run. "Restart run"
+goes back to the level list with the same level selected and a fresh tree.
+"Reset save (hold)" on the main menu wipes the levels cleared and any run.
+
+- `prestige/prestige.lua`: the tree, the levels, quotas, drops, pickups,
+  threat and the difficulty curve, with every tuning constant at the top.
+- `prestige/core_particle.lua`: core particles, their drops, and the
+  end-of-wave blast.
+- `prestige/level_list_screen.lua`: the level list (the grid, the selected
+  level's details and its tree), the start screen; starting a level.
+- `prestige/tree_view.lua`: the tree's view (drawn into any rectangle, scaled
+  to fit) and the drawing kit both use. Both are drawn at window resolution;
+  `prestige/svg_path.lua` reads the tree's icons.
+- `prestige/prestige_audio.lua`: their sounds, synthesised (ported from
+  smeltworks-idle).
+- `world_manager.lua`: `start_next_wave_in_place` and `restore_party`;
+  `level_classes/combat_level.lua`: `wave_complete` (the blast) and
+  `level_clear`; `spawns/spawnmanager.lua`: the core quota and the threat caps.
+- `ctrl+g` on the level list gives a point.
+- Tests (plain Lua, no LOVE), from the repo root: `lua tests/prestige_tree.lua`,
+  `lua tests/level_list_smoke.lua`, `lua tests/tree_view_smoke.lua` and
+  `lua tests/wave_flow.lua`.
 
 ### Dev notes at
 design doc:

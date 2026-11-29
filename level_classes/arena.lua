@@ -28,6 +28,14 @@ function Arena:init(args)
   self.color = self.color or fg[0]
 
   self.last_spawn_enemy_time = love.timer.getTime()
+
+  -- Seconds spent fighting this level's waves: the level's threat
+  -- (Prestige.threat). Carries on from wave to wave in the same arena.
+  self.threat_seconds = 0
+  -- Moved on by each wave's blast: enemies still on their way are not sent.
+  self.spawn_epoch = 0
+  -- cores picked up on the wave being fought
+  self.wave_cores = 0
   
   -- Initialize arena components
   self:init_physics()
@@ -77,9 +85,9 @@ function Arena:create_walls()
 end
 
 function Arena:create_gold_counter()
-  -- the run's zone, level and cores: a line of its own under the countdown
-  -- and core bars, centred (a Text2's x is its middle)
-  self.gold_counter = GoldCounter{group = self.ui, parent = self, x = gw/2, y = LEVEL_MAP_Y_POSITION + 21, offset_x = self.offset_x, offset_y = self.offset_y}
+  -- the run's level and wave: a line of its own under the core bar and the
+  -- threat meter, centred (a Text2's x is its middle)
+  self.gold_counter = GoldCounter{group = self.ui, parent = self, x = gw/2, y = LEVEL_MAP_Y_POSITION + 12, offset_x = self.offset_x, offset_y = self.offset_y}
 end
 
 function Arena:create_progress_bar()
@@ -87,15 +95,17 @@ function Arena:create_progress_bar()
     return -- No progress bar for boss levels
   end
 
-  -- Timed levels: the bar fills with the countdown (see ProgressBar:update_countdown).
-  if self.spawn_manager and self.spawn_manager.level_seconds then
+  -- Waves: the bar fills with the wave's cores collected, with the threat
+  -- meter under it (see ProgressBar:update_cores). The same bar serves
+  -- every wave: it reads the arena's spawn manager as it is replaced.
+  if self.spawn_manager and self.spawn_manager.core_quota then
     self.progress_bar = ProgressBar{
-      -- narrow enough to leave room at its ends for the quota and the seconds
+      -- narrow enough to leave room at its ends for the count and the threat
       group = self.ui, parent = self, w = 240, h = 5,
       x = gw/2, y = LEVEL_MAP_Y_POSITION, offset_x = self.offset_x, offset_y = self.offset_y,
       progress = 0,
-      waves_power = {self.spawn_manager.level_seconds},
-      timed = true,
+      waves_power = {1},
+      cores = true,
       fade_in = true,
       fade_in_duration = 2,
     }
@@ -414,28 +424,25 @@ function Arena:draw_debug_spawn_text()
   graphics.print_centered(line, pixul_font, x, y, 0, 1, 1, nil, nil, fg[0])
 end
 
--- `reason`: 'out_of_time' when a level's countdown ran out with its core
--- quota unmet; nil when the party fell.
-function Arena:die(reason)
+-- The party fell: the run is over.
+function Arena:die()
   -- level_cleared: the quota completed first (combat_level:level_clear), so
   -- the win claimed the level — deaths during the clear cascade are ignored.
   if not self.died_text and not self.won and not self.arena_clear_text and not self.level_cleared then
     -- input:set_mouse_visible(true)
     self.t:cancel('divine_punishment')
     self.died = true
-    self.out_of_time = (reason == 'out_of_time')
     locked_state = false
-    -- The run ends here. Its cores were banked as they were picked up;
-    -- what is still on the floor is lost.
+    -- The run ends here, and its tree with it.
     local run = main.current
-    local run_zone, run_level, run_debug = 1, 1, false
-    if run then
-      run_zone, run_level = run.zone or 1, run.level or 1
-      run_debug = Prestige.is_debug(run.level)
-    end
-    local run_length = Prestige.zone_length(run_zone)
-    Prestige.bank_run(run)
-    local cores_earned = (run and run.run_cores) or 0
+    local r = Prestige.run
+    local run_level = (r and r.level) or (run and run.level) or 1
+    local run_wave = (r and r.wave) or 1
+    local run_debug = Prestige.is_debug(run_level)
+    local run_waves = Prestige.level_waves(run_level)
+    local run_boss = Prestige.level_boss(run_level)
+    local where = run_boss and ('boss: ' .. run_boss) or ('wave ' .. run_wave .. '/' .. run_waves)
+    Prestige.run_lost(run)
     system.save_run()
     PrestigeAudio.play('death')
 
@@ -446,34 +453,31 @@ function Arena:die(reason)
     self.t:tween(2, self, {main_slow_amount = 0}, math.linear, function() self.main_slow_amount = 0 end)
     self.t:tween(2, _G, {music_slow_amount = 0}, math.linear, function() music_slow_amount = 0 end)
     self.died_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 - 32 + self.offset_y, lines = {
-      {text = (self.out_of_time and '[wavy_mid, cbyc]out of time...' or '[wavy_mid, cbyc]you died...'), font = fat_font, alignment = 'center', height_multiplier = 1.25},
+      {text = '[wavy_mid, cbyc]you died...', font = fat_font, alignment = 'center', height_multiplier = 1.25},
     }}
     -- trigger:tween(2, camera, {x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, r = 0}, math.linear, function() camera.x, camera.y, camera.r = gw/2 + self.offset_x, gh/2 + self.offset_y, 0 end)
     self.t:after(2, function()
       self.death_info_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, sx = 0.7, sy = 0.7, lines = {
-        {text = run_debug and '[wavy_mid, fg]debug arena' or ('[wavy_mid, fg]zone ' .. run_zone .. ': [wavy_mid, yellow]level ' .. run_level .. '/' .. run_length), font = fat_font, alignment = 'center'},
+        {text = run_debug and '[wavy_mid, fg]debug arena' or ('[wavy_mid, fg]level ' .. Prestige.level_number(run_level) .. ': [wavy_mid, yellow]' .. where), font = fat_font, alignment = 'center'},
       }}
-      self.death_cores_text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + 14 + self.offset_y, sx = 0.7, sy = 0.7, lines = {
-        {text = '[wavy_mid, fg]cores gained: [wavy_mid, yellow]+' .. cores_earned, font = fat_font, alignment = 'center'},
-      }}
-      -- Defeat leads to the prestige tree: by the button, or by itself a
-      -- few seconds later.
-      local go_to_prestige = function()
-        if self.going_to_prestige then return end
+      -- Defeat leads to the level list: by the button, or by itself a few
+      -- seconds later.
+      local go_to_levels = function()
+        if self.going_to_levels then return end
         if not (main.current and main.current.current_arena == self) then return end
-        self.going_to_prestige = true
+        self.going_to_levels = true
         self.transitioning = true
         ui_transition2:play{pitch = random:float(0.95, 1.05), volume = 0.5}
         ui_switch2:play{pitch = random:float(0.95, 1.05), volume = 0.5}
         ui_switch1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
         TransitionEffect{group = main.transitions, x = gw/2 + self.offset_x, y = gh/2 + self.offset_y, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
-          Go_To_Prestige_Screen()
-        end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']prestige', font = pixul_font, alignment = 'center'}}, global_text_tags)}
+          Go_To_Level_List()
+        end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']levels', font = pixul_font, alignment = 'center'}}, global_text_tags)}
       end
-      self.restart_button = Button{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + 36 + self.offset_y, force_update = true, button_text = 'prestige', fg_color = 'bg10', bg_color = 'bg', action = function(b)
-        go_to_prestige()
+      self.restart_button = Button{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 + 24 + self.offset_y, force_update = true, button_text = 'levels', fg_color = 'bg10', bg_color = 'bg', action = function(b)
+        go_to_levels()
       end}
-      trigger:after(4, go_to_prestige)
+      trigger:after(4, go_to_levels)
     end)
     return true
   end

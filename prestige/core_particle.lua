@@ -1,7 +1,9 @@
--- Core particles: dropped where the party kills an enemy, pulled in by a
--- troop that walks near, and credited to the save and the run on arrival.
--- The rules (how many, what value, which troop, when collected, what is
--- credited) are plain functions in prestige.lua; this is the arena object.
+-- Core particles and the end-of-wave blast.
+-- A killed enemy drops core particles; a troop that walks near pulls them in
+-- and collects them, and the wave ends once its quota is collected
+-- (SpawnManager:quota_met). Cores are only the wave's objective: nothing is
+-- kept or saved. The rules (how many, which troop, when collected, the
+-- pitch) are plain functions in prestige.lua; these are the arena objects.
 
 local core_fill, core_edge
 local function core_colors()
@@ -16,7 +18,6 @@ end
 local CORE_SOUND_COOLDOWN = 0.07
 local last_core_sound = -1
 
--- pitch rises as the level's quota fills (Prestige.pickup_pitch)
 local function play_pickup_sound(pitch)
   local now = love and love.timer and love.timer.getTime() or 0
   if now - last_core_sound < CORE_SOUND_COOLDOWN then return end
@@ -24,6 +25,23 @@ local function play_pickup_sound(pitch)
   if gold2 then
     gold2:play{pitch = (pitch or 1.25) * random:float(0.98, 1.02), volume = 0.18}
   end
+end
+
+-- the living troops, gathered once a frame for every particle
+local troops_cache, troops_frame
+local function living_troops()
+  if troops_frame ~= frame or not troops_cache then
+    troops_frame = frame
+    troops_cache = Prestige.living_troops(Helper and Helper.Unit and Helper.Unit.teams)
+  end
+  return troops_cache
+end
+
+-- whether cores can be collected in an arena right now: a wave is being
+-- fought and its quota is not met yet
+local function collecting(arena)
+  local sm = arena and arena.spawn_manager
+  return sm ~= nil and sm.core_quota ~= nil and sm.state == 'spawning' and not arena.died
 end
 
 CoreParticle = Object:extend()
@@ -69,11 +87,14 @@ function CoreParticle:update(dt)
     return
   end
 
-  if arena.died then return end
+  if not collecting(arena) then
+    self.target = nil
+    self.mode = 'rest'
+    return
+  end
 
   if self.mode == 'rest' then
-    local troops = Prestige.living_troops(Helper and Helper.Unit and Helper.Unit.teams)
-    local target = Prestige.pickup_target(self.x, self.y, troops, PRESTIGE_PICKUP_RADIUS)
+    local target = Prestige.pickup_target(self.x, self.y, living_troops(), PRESTIGE_PICKUP_RADIUS)
     if target then
       self.target = target
       self.mode = 'fly'
@@ -103,24 +124,22 @@ function CoreParticle:update(dt)
   end
 end
 
+-- counts towards the wave's quota
 function CoreParticle:collect()
   if self.dead then return end
   self.dead = true
   self.target = nil
-  local run = main and main.current
-  Prestige.collect(run, self.value)
   local arena = self.arena
-  -- what the level has collected so far, against its quota
-  if arena then arena.level_cores = (arena.level_cores or 0) + self.value end
-  local quota = arena and arena.spawn_manager and arena.spawn_manager.core_quota
-  play_pickup_sound(Prestige.pickup_pitch(arena and arena.level_cores, quota))
-  if arena and arena.effects and not arena.dead then
+  self.arena = nil
+  if not collecting(arena) then return end
+  arena.wave_cores = (arena.wave_cores or 0) + self.value
+  play_pickup_sound(Prestige.pickup_pitch(arena.wave_cores, arena.spawn_manager.core_quota))
+  if arena.effects then
     local fill = core_colors()
     for i = 1, 2 do
       HitParticle{group = arena.effects, x = self.x, y = self.y, color = fill, v = random:float(30, 60), duration = random:float(0.15, 0.25)}
     end
   end
-  self.arena = nil
 end
 
 function CoreParticle:draw()
@@ -138,16 +157,16 @@ function CoreParticle:die()
   self.arena = nil
 end
 
--- An enemy killed by the party drops its cores. Enemies killed by the
--- end-of-level cascade (flagged no_core_drop), escapes (they never reach
--- Enemy:die) and anything that dies once the level is over or lost drop
--- nothing. The debug arena drops nothing.
+-- An enemy killed while a wave is being fought drops its cores. Enemies
+-- killed by the blast (flagged no_core_drop), escapes (they never reach
+-- Enemy:die), anything on a boss level or in the debug arena (no quota), and
+-- anything that dies once the wave's quota is met drop nothing.
 function Spawn_Core_Drops(enemy)
   if not enemy or enemy.no_core_drop or enemy.core_dropped then return end
   local run = main and main.current
   local arena = run and run.current_arena
-  if not arena or arena.dead or arena.died or arena.level_cleared or arena.transitioning or not arena.effects then return end
-  if Prestige.debug or Prestige.is_debug(run.level) then return end
+  if not arena or arena.dead or arena.level_cleared or arena.transitioning or not arena.effects then return end
+  if not collecting(arena) then return end
   if not (enemy.x and enemy.y) then return end
   enemy.core_dropped = true
   -- a swarmer's hp on this level, to measure a big enemy against
@@ -156,16 +175,85 @@ function Spawn_Core_Drops(enemy)
     swarmer_hp = SCALED_ENEMY_HP(arena.level, REGULAR_ENEMY_HP) * (enemy_type_to_stats['swarmer'].hp or 1)
   end
   local count = Prestige.drop_count(enemy.class, enemy.max_hp, swarmer_hp)
-  for _, value in ipairs(Prestige.drop_values(enemy.class, run.zone or 1, count)) do
+  for _, value in ipairs(Prestige.drop_values(count)) do
     CoreParticle{group = arena.effects, x = enemy.x, y = enemy.y, value = value, arena = arena}
   end
 end
 
--- Takes every particle still on an arena's floor away: uncollected cores
--- are lost.
+-- Takes every particle still on an arena's floor away.
 function Clear_Core_Particles(arena)
   if not arena or not arena.effects then return end
   for _, particle in ipairs(arena.effects:get_objects_by_class(CoreParticle)) do
     if particle and not particle.dead then particle:die() end
   end
+end
+
+-- The end-of-wave blast: a ring that grows from (x, y) until it has crossed
+-- the whole screen. Every enemy it passes dies, dropping nothing, and every
+-- core particle it passes is taken away. on_done is called once it is out.
+WaveBlast = Object:extend()
+WaveBlast.__class_name = 'WaveBlast'
+WaveBlast:implement(GameObject)
+function WaveBlast:init(args)
+  self:init_game_object(args)
+  self.arena = args.arena
+  self.on_done = args.on_done
+  self.duration = args.duration or PRESTIGE_BLAST_SECONDS or 0.6
+  self.age = 0
+  self.r = 0
+  local ox = (self.arena and self.arena.offset_x) or 0
+  local oy = (self.arena and self.arena.offset_y) or 0
+  self.reach = 0
+  for _, c in ipairs({{ox, oy}, {ox + gw, oy}, {ox, oy + gh}, {ox + gw, oy + gh}}) do
+    self.reach = math.max(self.reach, math.sqrt((c[1] - self.x)^2 + (c[2] - self.y)^2))
+  end
+  self.reach = self.reach + 24
+  self.ring_color = Color(1, 0.93, 0.75, 1)
+  self.fill_color = Color(0.66, 0.42, 1, 0.2)
+  self.flash_color = Color(1, 1, 1, 0.3)
+  self.screen_x, self.screen_y = ox + gw/2, oy + gh/2
+end
+
+function WaveBlast:sweep(r)
+  local arena = self.arena
+  if not arena or arena.dead or not arena.main then return end
+  for _, e in ipairs(arena.main:get_objects_by_classes(main.current.enemies) or {}) do
+    if e and not e.dead and e.x and e.y and (not r or (e.x - self.x)^2 + (e.y - self.y)^2 <= r*r) then
+      e.no_core_drop = true
+      if e.die then e:die() end
+    end
+  end
+  if arena.effects then
+    for _, particle in ipairs(arena.effects:get_objects_by_class(CoreParticle)) do
+      if particle and not particle.dead and (not r or (particle.x - self.x)^2 + (particle.y - self.y)^2 <= r*r) then particle:die() end
+    end
+  end
+end
+
+function WaveBlast:update(dt)
+  self:update_game_object(dt)
+  if self.done then return end
+  self.age = self.age + dt
+  local p = math.min(1, self.age / self.duration)
+  self.r = self.reach * (1 - (1 - p)*(1 - p))
+  self:sweep(self.r)
+  if p >= 1 then
+    self.done = true
+    -- anything the ring missed (off the screen, or just spawned)
+    self:sweep(nil)
+    self.dead = true
+    if self.on_done then self.on_done() end
+  end
+end
+
+function WaveBlast:draw()
+  local p = math.min(1, self.age / self.duration)
+  if p < 0.35 then
+    self.flash_color.a = 0.3 * (1 - p/0.35)
+    graphics.rectangle(self.screen_x, self.screen_y, gw*2, gh*2, nil, nil, self.flash_color)
+  end
+  self.fill_color.a = 0.2 * (1 - p)
+  graphics.circle(self.x, self.y, self.r, self.fill_color)
+  self.ring_color.a = 1 - 0.6*p
+  graphics.circle(self.x, self.y, self.r, self.ring_color, 1 + 3*(1 - p))
 end

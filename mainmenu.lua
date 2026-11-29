@@ -113,12 +113,16 @@ function MainMenu:on_enter(from)
         locked_state = run.locked_state
 
         --need to increment loop for NG+ ?
-        -- A saved run resumes at the start of the level it had reached.
-        if run.level and run.units and #run.units > 0 then
+        -- A saved run resumes where it was: a level started is played
+        -- again from its first wave with the same tree; one not started yet
+        -- is back on the level list, selected, with its tree.
+        local pr = type(run.prestige_run) == 'table' and run.prestige_run or nil
+        if run.level and run.units and #run.units > 0 and pr and pr.started then
           main:add(WorldManager'world_manager')
           main:go_to('world_manager', run)
         else
-          Go_To_Prestige_Screen()
+          if pr and pr.level then Prestige.resume(pr) end
+          Go_To_Level_List()
         end
       end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']starting...', font = pixul_font, alignment = 'center'}}, global_text_tags)}
     end}
@@ -133,8 +137,8 @@ function MainMenu:on_enter(from)
     ui_switch1:play{pitch = random:float(0.95, 1.05), volume = 0.5}
     TransitionEffect{group = main.transitions, x = gw/2, y = gh/2, color = state.dark_transitions and bg[-2] or fg[0], transition_action = function()
       self.transitioning = true
-      -- The game starts on the tree: pick a zone there and begin.
-      Go_To_Prestige_Screen()
+      -- The game starts on the level list: pick a level there and begin.
+      Go_To_Level_List()
     end}
   end}
 
@@ -235,9 +239,9 @@ function MainMenu:on_enter(from)
   end}
 
   -- hide for now (achievement test button)
-  -- Wipes progress: cores, the prestige tree, zone records and any run in
-  -- progress. Held, not clicked, so it cannot be done by accident. Settings,
-  -- stats and achievements stay.
+  -- Wipes progress: the levels cleared and any run in progress. Held, not
+  -- clicked, so it cannot be done by accident. Settings, stats and
+  -- achievements stay.
   self.reset_save_button = Button{group = self.main_ui, x = 198, y = gh/2 + 100, force_update = true, button_text = 'reset save (hold)', fg_color = 'bg10', bg_color = 'bg', hold_button = 1, action = function(b)
     Prestige.reset()
     system.save_run()

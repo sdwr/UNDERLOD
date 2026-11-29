@@ -9,9 +9,9 @@ local RATE = 44100
 -- The web version's levels are far below this game's other effects.
 PRESTIGE_AUDIO_GAIN = 2.0
 
--- What the tree's opening is timed to (prestige_screen.lua uses the same):
--- black for `dark`, what is held fades in, the ripple starts at `hold` and a
--- second follows `gap` later.
+-- What the tree's opening music is timed to: black for `dark`, what is held
+-- fades in, the ripple starts at `hold` and a second follows `gap` later.
+-- (tree_view.lua reads `reach` for its fade-in.)
 PRESTIGE_RIPPLE = {spread = 1.5, reach = 560, fade = 1.3, gap = 0.62, dark = 0.5, hold = 3.2}
 
 local TAU = 2 * math.pi

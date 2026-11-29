@@ -47,17 +47,20 @@ function GoldCounter:update(dt)
   end
 end
 
--- There is no gold in a run any more: the counter shows where the run is in
--- its zone and the cores it has earned so far.
+-- There is no gold in a run any more: the counter shows the run's level and
+-- wave (or the boss).
 function GoldCounter:run_text()
   local run = main and main.current
-  local zone = (run and run.zone) or 1
-  local level = (run and run.level) or 1
-  local cores = (run and run.run_cores) or 0
+  -- (the run's own table stays with it once the run is over)
+  local r = Prestige.run or (run and run.prestige_run)
+  local level = (r and r.level) or (run and run.level) or 1
   if Prestige.is_debug(level) then return '[wavy_mid, fg]debug arena' end
-  local text = '[wavy_mid, fg]zone [yellow]' .. zone .. '  [fg]level [yellow]' .. level .. '/' .. Prestige.zone_length(zone)
-  text = text .. '  [fg]cores: [yellow]+' .. cores
-  return text
+  local boss = Prestige.level_boss(level)
+  -- the level as the player knows it: its place in the grid
+  local number = Prestige.level_number(level)
+  if boss then return '[wavy_mid, fg]level [yellow]' .. number .. '  [fg]boss: [yellow]' .. boss end
+  local wave = (r and r.wave) or 1
+  return '[wavy_mid, fg]level [yellow]' .. number .. '  [fg]wave [yellow]' .. wave .. '/' .. Prestige.level_waves(level)
 end
 
 function GoldCounter:display_key()
