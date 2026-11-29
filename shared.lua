@@ -1065,6 +1065,7 @@ HIT_SLOW_DURATION = 0.18
 HIT_SLOW_FLOOR = 0.6
 
 function hit_slow()
+  if Hitch then Hitch.mark('hit_slow (a troop was hit: time slows briefly)') end
   if slow_amount < HIT_SLOW_FLOOR then return end
   slow_amount = slow_amount * HIT_SLOW_FACTOR
   trigger:tween(HIT_SLOW_DURATION, _G, {slow_amount = 1}, math.cubic_in_out,

@@ -169,6 +169,7 @@ function Spawn_Core_Drops(enemy)
   if not collecting(arena) then return end
   if not (enemy.x and enemy.y) then return end
   enemy.core_dropped = true
+  if Hitch then Hitch.mark('core drop from ' .. tostring(enemy.type)) end
   -- a swarmer's hp on this level, to measure a big enemy against
   local swarmer_hp
   if SCALED_ENEMY_HP and REGULAR_ENEMY_HP and enemy_type_to_stats and enemy_type_to_stats['swarmer'] then

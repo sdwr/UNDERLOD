@@ -40,6 +40,7 @@ require 'enemies/level_manager'
 require 'enemies/enemy_includes'
 require 'units/units'
 require 'util/fpscounter'
+require 'util/hitch'
 require 'util/draw_animations'
 require 'util/draw_utils'
 

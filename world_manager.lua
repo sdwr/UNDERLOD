@@ -245,6 +245,7 @@ function WorldManager:unpause_arena()
 end
 
 function WorldManager:update(dt)
+  if Hitch then Hitch.frame('run') end
   self:update_game_object(dt)
 
   if input.escape.pressed then

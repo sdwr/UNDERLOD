@@ -838,6 +838,7 @@ end
 
 function SpawnManager:change_state(new_state)
   if self.state ~= new_state then
+      if Hitch then Hitch.mark('spawn manager: ' .. tostring(self.state) .. ' -> ' .. tostring(new_state)) end
       self.state = new_state
   end
 end
@@ -1659,6 +1660,7 @@ end
 
 -- This function is now just a simple unit factory.
 function Spawn_Enemy(arena, type, location, offset, path_heading)
+  if Hitch then Hitch.mark('Spawn_Enemy ' .. tostring(type)) end
   local data = {}
 
   local special_swarmer_type = nil
