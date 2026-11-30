@@ -1740,8 +1740,13 @@ function Unit:pick_action()
   -- arena radius, force-seek back into play. Skipped for path-across enemies
   -- since their whole point is to walk through and leave the other side.
   local default_movement = get_movement_type_by_enemy_type(self.type)
+  -- a unit's own first movement (a crossing swarmer's) counts as well as its
+  -- type's
+  local own_movement = self.movement_options and self.movement_options[1]
   local is_path_across = default_movement == MOVEMENT_TYPE_PATH_ACROSS
     or default_movement == MOVEMENT_TYPE_PATH_ACROSS_VARIED
+    or own_movement == MOVEMENT_TYPE_PATH_ACROSS
+    or own_movement == MOVEMENT_TYPE_PATH_ACROSS_VARIED
   -- holds_position units (e.g. small_archer) manage their own approach to a
   -- fixed park point and must not be force-seeked toward the player.
   if (self.offscreen or not self.in_arena_radius) and not is_path_across

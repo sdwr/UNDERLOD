@@ -316,6 +316,8 @@ end
 
 seek_weight_by_enemy_type = {
   ['goblin_archer'] = 3,
+  -- the dart seeks hard and straight
+  ['dart'] = 3,
   ['default'] = SEEK_WEIGHT,
 }
 

@@ -995,7 +995,16 @@ function SpawnManager:init_spawn_director(cfg)
     -- spawn-warning window). Counted toward slot population so the director
     -- doesn't re-pick a slot and overshoot its cap before the first one lands.
     pending = {},
+    -- Optional per-slot group size for concrete slots ({roach = 2}); otherwise
+    -- Special_Cadence_Group_Size. Clamped to the slot's room.
+    groups = cfg.groups,
   }
+  -- Crossing packs (see Crossing_Config): their own lane and cadence.
+  if cfg.crossing then
+    local c = Crossing_Config(cfg.crossing)
+    c.next_fire = c.first
+    self.spawn_director.crossing = c
+  end
 end
 
 -- Weighted average clump size from SWARMER_GROUP_MIX. Feeds the swarmer
@@ -1042,11 +1051,16 @@ end
 function SpawnManager:director_slot_alive(slot, counts)
   local pending = (self.spawn_director and self.spawn_director.pending) or {}
   if slot == 'special' then
-    local p = 0
+    -- the types of its own pool, so a level may also name some of those
+    -- types (or tanks) as slots of their own
+    local n, seen = 0, {}
     for _, t in ipairs((self.spawn_director and self.spawn_director.special_pool) or {}) do
-      p = p + (pending[t] or 0)
+      if not seen[t] then
+        seen[t] = true
+        n = n + (counts.by_type[t] or 0) + (pending[t] or 0)
+      end
     end
-    return math.max(0, (counts.specials or 0) - (counts.by_type['tank'] or 0)) + p
+    return n
   end
   return (counts.by_type[slot] or 0) + (pending[slot] or 0)
 end
@@ -1087,7 +1101,11 @@ function SpawnManager:director_resolve_spawn(slot, counts, d, ramp, force_cluste
       self:slot_cap('special') - self:director_slot_alive('special', counts))
     return etype, math.min(Special_Cadence_Group_Size(etype), headroom)
   end
-  return slot, 1
+  -- A concrete slot sends its group (linkers as a pair, roaches in twos and
+  -- threes), cut to the room under its cap.
+  local group = (d.groups and d.groups[slot]) or Special_Cadence_Group_Size(slot)
+  local room = math.max(1, self:slot_cap(slot) - self:director_slot_alive(slot, counts))
+  return slot, math.max(1, math.min(group, room))
 end
 
 -- Spawn a resolved (etype, group_size, scatter) pick and track it as pending
@@ -1218,6 +1236,159 @@ function SpawnManager:tick_swarmer_refill(dt, counts)
   d.swarmer_lane_fired = true
 end
 
+-- ===================================================================
+-- Crossing packs: swarmers that cross the arena on one heading, in
+-- formation, instead of chasing the party. A level asks for them with
+-- spawn_director.crossing (see Crossing_Config). Each member is a Zergling
+-- that walks the pack's heading (MOVEMENT_TYPE_PATH_ACROSS) and hits a troop
+-- it runs into (Enemy:update_contact_attack). One that leaves the screen on
+-- the far side is gone and drops nothing, unless the pack re-enters: then it
+-- turns back across (Crossing_Return_Heading) until it is killed.
+-- ===================================================================
+CROSSING_EDGES = {'left', 'right', 'top', 'bottom'}
+-- An entry point is this far outside the screen.
+CROSSING_EDGE_MARGIN = 20
+-- A member this far outside the screen, after it has been on it, has left.
+CROSSING_EXIT_BUFFER = 30
+CROSSING_DEFAULTS = {
+  size = {4, 6},      -- members in a pack (rolled), before the wave's growth
+  every = 7,          -- seconds between packs (jittered by SPAWN_DIRECTOR_JITTER)
+  first = 3,          -- seconds into a wave before the first pack
+  packs = 2,          -- packs' worth of members alive at once, at the largest size
+  reenter = false,    -- turn back across at the far side instead of leaving
+  aim = 'center',     -- 'center' or 'party': what a pack's heading points at
+  spread = 50,        -- the aim point is jittered this far (px) each way
+  spacing = 16,       -- px between members, abreast and rank to rank
+  width = 3,          -- members abreast in a rank
+}
+
+-- A level's crossing config with the defaults filled in.
+function Crossing_Config(cfg)
+  local c = {}
+  for k, v in pairs(CROSSING_DEFAULTS) do c[k] = v end
+  for k, v in pairs(cfg or {}) do c[k] = v end
+  if type(c.size) == 'number' then c.size = {c.size, c.size} end
+  c.edges = c.edges or CROSSING_EDGES
+  return c
+end
+
+-- A point just outside the screen on an edge, t (0 to 1) along it.
+function Crossing_Entry(edge, t)
+  local m = CROSSING_EDGE_MARGIN
+  if edge == 'left' then return {x = -m, y = t * gh}
+  elseif edge == 'right' then return {x = gw + m, y = t * gh}
+  elseif edge == 'top' then return {x = t * gw, y = -m}
+  else return {x = t * gw, y = gh + m} end
+end
+
+-- Member places of a pack of n entering at entry on heading: ranks of width
+-- abreast, square to the heading and centred on its line, each rank spacing
+-- behind the one before (further outside the screen).
+function Crossing_Formation(entry, heading, n, spacing, width)
+  local fx, fy = math.cos(heading), math.sin(heading)
+  local sx, sy = -fy, fx
+  local out = {}
+  for i = 1, n do
+    local rank = math.floor((i - 1) / width)
+    local in_rank = math.min(width, n - rank * width)
+    local file = (i - 1) % width
+    local lateral = (file - (in_rank - 1) / 2) * spacing
+    local back = rank * spacing
+    out[i] = {x = entry.x + sx * lateral - fx * back, y = entry.y + sy * lateral - fy * back}
+  end
+  return out
+end
+
+-- Members in a pack: a rolled size grown by the wave's scale.
+function Crossing_Pack_Size(roll, scale)
+  return math.max(1, math.floor(roll * (scale or 1) + 0.5))
+end
+
+-- Members of crossing packs that may be alive at once on a wave.
+function Crossing_Cap(c, scale)
+  return Prestige.slot_cap(c.packs * c.size[2], scale)
+end
+
+-- One pack: its edge, entry point, aim, heading and member places. rand(lo,
+-- hi) gives a number between lo and hi; target is the point aimed at (the
+-- arena centre, or the party).
+function Crossing_Pack_Plan(c, n, target, rand)
+  local edges = c.edges
+  local edge = edges[math.min(#edges, 1 + math.floor(rand(0, 1) * #edges))]
+  local entry = Crossing_Entry(edge, rand(0.2, 0.8))
+  local aim = {x = target.x + rand(-c.spread, c.spread), y = target.y + rand(-c.spread, c.spread)}
+  local heading = math.atan2(aim.y - entry.y, aim.x - entry.x)
+  return {edge = edge, entry = entry, aim = aim, heading = heading,
+    members = Crossing_Formation(entry, heading, n, c.spacing, c.width)}
+end
+
+-- A re-entering member's heading back across when it leaves the screen: the
+-- pack shares one per pass, so it comes back in formation; a member whose
+-- shared heading would not take it back in aims at the centre instead.
+function Crossing_Return_Heading(enemy)
+  local pack = enemy.crossing_pack or {}
+  enemy.crossing_passes = (enemy.crossing_passes or 0) + 1
+  pack.headings = pack.headings or {}
+  local spread = pack.spread or CROSSING_DEFAULTS.spread
+  local heading = pack.headings[enemy.crossing_passes]
+  if not heading then
+    local ax = gw / 2 + random:float(-spread, spread)
+    local ay = gh / 2 + random:float(-spread, spread)
+    heading = math.atan2(ay - enemy.y, ax - enemy.x)
+    pack.headings[enemy.crossing_passes] = heading
+  end
+  local cx, cy = gw / 2 - enemy.x, gh / 2 - enemy.y
+  if math.cos(heading) * cx + math.sin(heading) * cy <= 0 then
+    heading = math.atan2(cy, cx)
+  end
+  return heading
+end
+
+-- Sends a planned pack: each member after the spawn warning, unless a blast
+-- has gone off since (arena.spawn_epoch).
+function Spawn_Crossing_Pack(arena, plan, pack)
+  local sm, epoch = arena.spawn_manager, arena.spawn_epoch
+  for i, p in ipairs(plan.members) do
+    sm.pending_spawns = sm.pending_spawns + 1
+    arena.t:after((WAVE_SPAWN_WARNING_TIME or 1.25) + (i - 1) * 0.05, function()
+      sm.pending_spawns = sm.pending_spawns - 1
+      if arena.spawn_epoch ~= epoch then return end
+      Spawn_Enemy(arena, 'swarmer', p, nil, plan.heading, {
+        crossing = true, crossing_pack = pack, crossing_reenter = pack.reenter,
+        director_slot = 'crossing',
+      })
+    end)
+  end
+end
+
+-- The crossing lane: a pack every c.every seconds while there is room for
+-- the whole pack under the crossing cap and the overall cap.
+function SpawnManager:tick_crossing(dt, counts)
+  local d = self.spawn_director
+  local c = d and d.crossing
+  if not c then return end
+  c.next_fire = (c.next_fire or 0) - dt
+  if c.next_fire > 0 then return end
+  if self:quota_met() then c.next_fire = 1; return end
+  local scale = self.wave_scale or 1
+  local n = Crossing_Pack_Size(random:int(c.size[1], c.size[2]), scale)
+  local alive = (counts.by_type['crossing'] or 0) + (d.pending['crossing'] or 0)
+  local room = math.min(Crossing_Cap(c, scale) - alive, self:alive_cap(d) - self:total_alive(counts))
+  if room < n then c.next_fire = 1; return end
+  local target = {x = gw / 2, y = gh / 2}
+  if c.aim == 'party' and Helper.Unit.get_player_location then
+    target = Helper.Unit:get_player_location() or target
+  end
+  local plan = Crossing_Pack_Plan(c, n, target, function(lo, hi) return random:float(lo, hi) end)
+  Spawn_Crossing_Pack(self.arena, plan, {reenter = c.reenter, spread = c.spread})
+  d.pending['crossing'] = (d.pending['crossing'] or 0) + n
+  self.arena.t:after((WAVE_SPAWN_WARNING_TIME or 1.25) + n * 0.05 + 0.15, function()
+    d.pending['crossing'] = math.max(0, (d.pending['crossing'] or 0) - n)
+  end)
+  local j = SPAWN_DIRECTOR_JITTER or 0
+  c.next_fire = c.every * (1 + random:float(-j, j))
+end
+
 -- Director tick: maintain a per-slot target population, spawning whatever is
 -- most lacking, paced by the power spawned. See game_constants SPAWN_DIRECTOR_*.
 function SpawnManager:tick_spawn_director(dt, counts)
@@ -1343,6 +1514,7 @@ function SpawnManager:tick_spawn_pools(dt)
   -- to the specials queue's whole-field pacing in the same frame.
   if self.spawn_director then
     self:tick_swarmer_lane(dt, counts)
+    self:tick_crossing(dt, counts)
     self:tick_spawn_director(dt, counts)
     self:tick_special_events(counts)
     return
@@ -1495,7 +1667,9 @@ function SpawnManager:count_alive_by_class()
       else
         counts.basics = counts.basics + 1
       end
-      counts.by_type[e.type] = (counts.by_type[e.type] or 0) + 1
+      -- a crossing pack member counts under 'crossing', not 'swarmer'
+      local key = e.director_slot or e.type
+      counts.by_type[key] = (counts.by_type[key] or 0) + 1
     end
   end
   return counts
@@ -1652,7 +1826,8 @@ end
 
 
 -- This function is now just a simple unit factory.
-function Spawn_Enemy(arena, type, location, offset, path_heading)
+-- extra: more args for the enemy (a crossing pack member's flags).
+function Spawn_Enemy(arena, type, location, offset, path_heading, extra)
   if Hitch then Hitch.mark('Spawn_Enemy ' .. tostring(type)) end
   local data = {}
 
@@ -1665,11 +1840,13 @@ function Spawn_Enemy(arena, type, location, offset, path_heading)
     end
   end
 
-  local enemy = Enemy{type = type, group = arena.main,
-                      x = location.x, y = location.y,
-                      special_swarmer_type = special_swarmer_type,
-                      path_heading = path_heading,
-                      level = arena.level, data = data}
+  local args = {type = type, group = arena.main,
+                x = location.x, y = location.y,
+                special_swarmer_type = special_swarmer_type,
+                path_heading = path_heading,
+                level = arena.level, data = data}
+  for k, v in pairs(extra or {}) do args[k] = v end
+  local enemy = Enemy(args)
 
   -- Specials get the louder danger cue; everything else gets a very faint
   -- spawn tick so a wave has a soft presence without cluttering the mix when

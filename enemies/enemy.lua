@@ -21,6 +21,9 @@ function Enemy:init(args)
     self.z_index = 1
   end
   self._sep_comparator = function(other)
+    -- Enemies that pass through others (the dart) neither steer away from
+    -- them nor are steered around.
+    if self.passes_through or other.passes_through then return false end
     local self_special = self.class == 'special_enemy' or self.class == 'boss' or self.class == 'miniboss'
     local other_special = other.class == 'special_enemy' or other.class == 'boss' or other.class == 'miniboss'
     local self_normal_swarmer = self.type == 'swarmer' and not self.special_swarmer_type
@@ -125,14 +128,19 @@ function Enemy:draw_fallback_animation()
   self:draw_fallback_status_effects()
 end
 
--- Draw the base shape (triangle for dragon, rounded rectangle for others)
+-- Draw the base shape (a type's draw_body, triangle for dragon, rounded
+-- rectangle for others)
 function Enemy:draw_fallback_base_shape()
   -- Determine base color (hit flash, silenced, or normal color)
   local base_color = self.hfx.hit.f and fg[0] or (self.silenced and bg[10]) or self.color
   
   graphics.push(self.x, self.y, self.r or 0, self.hfx.hit.x, self.hfx.hit.x)
   
-  if self.type == 'dragon' then
+  if self.draw_body then
+    -- A type's own body (dart, mortar, spawner, laser): drawn at (x, y),
+    -- rotated once by the push.
+    self:draw_body(base_color)
+  elseif self.type == 'dragon' then
     -- Special case: Dragon uses triangle polygon
     local points = self:make_regular_polygon(3, (self.shape.w / 2) / 60 * 70, self:get_angle())
     graphics.polygon(points, base_color)
@@ -155,7 +163,9 @@ function Enemy:draw_fallback_status_effects()
   if mask_color ~= nil then
     graphics.push(self.x, self.y, self.r or 0, self.hfx.hit.x, self.hfx.hit.x)
 
-    if self.type == 'dragon' then
+    if self.draw_body then
+      self:draw_body(mask_color)
+    elseif self.type == 'dragon' then
       local points = self:make_regular_polygon(3, (self.shape.w / 2) / 60 * 70, self:get_angle())
       graphics.polygon(points, mask_color)
     elseif self.shape and self.shape.rs then
@@ -171,7 +181,9 @@ function Enemy:draw_fallback_status_effects()
   if self.buffs['curse'] then
     graphics.push(self.x, self.y, self.r or 0, self.hfx.hit.x, self.hfx.hit.x)
 
-    if self.type == 'dragon' then
+    if self.draw_body then
+      self:draw_body(CURSE_OUTLINE_COLOR, 2, 2)
+    elseif self.type == 'dragon' then
       local points = self:make_regular_polygon(3, (self.shape.w / 2) / 60 * 70 + 2, self:get_angle())
       graphics.polygon(points, CURSE_OUTLINE_COLOR, 2)
     elseif self.shape and self.shape.rs then
@@ -259,12 +271,23 @@ function Enemy:update(dt)
     -- silently. Escapes are NOT counted toward kill_quota and do NOT fill the
     -- progress bar - the bar is "enemies you defeated", not "enemies that
     -- passed through." If a wave's path-across enemies never get intercepted,
-    -- the wave will keep cycling until enough are killed.
+    -- the wave will keep cycling until enough are killed. A crossing pack
+    -- member has only left once it has been on the screen (its rear ranks
+    -- start further out); one that re-enters turns back across instead
+    -- (Crossing_Return_Heading), once per exit.
     if self.currentMovementAction == MOVEMENT_TYPE_PATH_ACROSS
       or self.currentMovementAction == MOVEMENT_TYPE_PATH_ACROSS_VARIED then
-      local buffer = 80
-      if self.x < -buffer or self.x > gw + buffer
-        or self.y < -buffer or self.y > gh + buffer then
+      local buffer = self.crossing and (CROSSING_EXIT_BUFFER or 80) or 80
+      local out = self.x < -buffer or self.x > gw + buffer
+        or self.y < -buffer or self.y > gh + buffer
+      if self.crossing and not self.crossing_entered then
+        out = false
+        if not self.offscreen then self.crossing_entered = true end
+      end
+      if out and self.crossing_reenter then
+        self.crossing_entered = false
+        self.path_heading = Crossing_Return_Heading(self)
+      elseif out then
         -- Escaped: never counts toward kill_quota. Setting dead here already
         -- bypasses Enemy:die (the only on_enemy_removed caller); flag it too so
         -- a future refactor that routes despawns through die() can't count them.

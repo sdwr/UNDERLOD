@@ -116,7 +116,8 @@ Save_Run = function(d) system.save_run(d) end
 Get_Basic_Unit = function(c) return {character = c, level = 1, xp = 0, items = {}} end
 UNIT_LEVEL_TO_NUMBER_OF_TROOPS = {[1] = 2, [2] = 3, [3] = 4}
 Is_Boss_Level = function(l) return (l == 6 and 'stompy') or (l == 11 and 'dragon') or nil end
-LEVEL_SPAWN_POOLS = {[1] = {spawn_director = {setpoints = {swarmer = 15, tank = 1}}}, [2] = {specials = {{type = 'pulsar', at = 0.3}}}}
+-- the real levels, so the panel's roster lines are the ones the game shows
+dofile('spawns/levelmanager.lua')
 SCALED_ENEMY_HP = function(level, base) return base end
 dofile('items/constants.lua')
 dofile('items/items_v2.lua')
@@ -319,11 +320,13 @@ end
 click(2)
 check(screen.selected == 2 and Prestige.run.level == 2 and Prestige.run.points == 3 and texts['Level 2'], 'place 2 is selected, with three points')
 frame(60)
+check(texts['Swarmer, Small archer, Pulsar'], 'its roster line')
 click_node('power'); check(Prestige.points() == 2, 'a node is bought there')
 click(7)
 check(screen.selected == 7 and Prestige.run.level == 7 and Prestige.points() == 2 and not Prestige.has('power'), 'selecting place 6 (the second track) starts a fresh tree, with its column\'s two points')
 frame(2)
 check(texts['Level 6'] and texts['Clearing it opens level 7.'], 'and the panel calls it level 6')
+check(texts['Tank, Sniper'], 'with its roster line')
 click(8)
 check(screen.selected == 7 and screen.toast.text == 'Clear level 6 first', 'place 7 waits for place 6')
 click(3)

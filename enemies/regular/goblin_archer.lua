@@ -56,9 +56,9 @@ fns['init_enemy'] = function(self)
 
   local shoot = {
     name = 'shoot',
-    viable = function() return Helper.Target:get_random_enemy(self) end,
+    viable = function() return Helper.Target:get_closest_troop(self) end,
     oncast = function()
-      self.target = Helper.Target:get_random_enemy(self)
+      self.target = Helper.Target:get_closest_troop(self)
     end,
 
 

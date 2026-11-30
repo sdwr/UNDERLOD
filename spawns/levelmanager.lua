@@ -11,79 +11,137 @@ function Is_Boss_Level(level)
   end
 end
 
--- Per-level spawn config. Each level has:
+-- Per-level spawn config. Campaign levels use spawn_director and one-shot
+-- `specials` (below). The SpawnManager still honours the older keys, used by
+-- no level now:
 --   basic        - the continuous swarmer clump filler (+ optional tank
 --                  substitution via replace_type/replace_every).
 --   special_pool - a flat list of special enemy types. The SpawnManager draws
 --                  one at random each time the dynamic cadence fires (see
---                  SPECIAL_CADENCE_* in game_constants). Omit/empty for no
---                  specials. Per-type group sizes are handled centrally by
---                  Special_Cadence_Group_Size (roach in 2-3s, linker as a
---                  tethered pair, everything else single).
+--                  SPECIAL_CADENCE_* in game_constants). Per-type group sizes
+--                  are handled centrally by Special_Cadence_Group_Size (roach
+--                  in 2-3s, linker as a tethered pair, everything else single).
 -- Boss levels are handled separately and have no entry here.
--- (The legacy timer/`at`-event `specials` field is still honored by the
--- SpawnManager and is used by the debug arena, but campaign levels use
--- special_pool exclusively.)
 
--- BENCHED: specials are being reworked into larger one-per-level miniboss
--- style enemies (see pulsar); no level draws from this pool right now. Kept
--- for reference / the debug arena still spawns one of each special.
--- Old T2 draw pool (L7-L10): 'snakearrow', 'mortar', 'cleaver', 'brute',
--- 'orb', 'boomerang', 'sniper', 'plasma', 'splitter', 'pulse_walker',
--- 'drone_carrier'.
+-- BENCHED: no level uses these; the debug arena still spawns one of each.
+-- 'snakearrow', 'cleaver', 'brute', 'orb', 'boomerang', 'plasma',
+-- 'drone_carrier', 'linker' and the older specials (burst, turret, ...):
+-- not reworked for the Marine and the core drops, or too close to a type a
+-- level already uses (the brute to the tank, the orb to the pulsar; the
+-- linker's beam does ~39 damage a second to a 45 hp Marine).
 
--- D: per-level spawn_director configs. setpoints = ideal alive count per slot
--- (swarmer / tank / small_archer / special category). The director maintains
--- these, paced by power; tuning falls back to the SPAWN_DIRECTOR_* globals.
--- Non-swarmer setpoints are hard caps: those slots never spawn above them.
--- Optional per-level overrides: fill_time (seconds for the swarmer lane to
--- fill to SWARMER_LANE_TARGET_FILL of setpoint — lower = hotter opening),
--- ramp = {from=, to=} (swarmer lane only; front-load with from > to). See
--- documentation/spawn_tuning.md.
+-- D: per-level spawn_director configs. setpoints = ideal alive count per slot.
+-- A slot is 'swarmer' (the chasing swarm, kept at Prestige.swarm_cap: the
+-- setpoint times PRESTIGE_SWARM_ALIVE.base times the wave's scale), any
+-- enemy type by name (tank, small_archer, mortar, dart, ...: kept at
+-- Prestige.slot_cap, floor(setpoint * the wave's scale), refilled as they
+-- die), or 'special' (a random type from special_pool, counted over that
+-- pool). A fractional setpoint grows a slot over the three waves (1.6: 1, 1
+-- and 2 alive; 2.6: 2, 2 and 3). Other keys:
+--   groups   - {type = n}: how many of a type come at once (default
+--              Special_Cadence_Group_Size: roaches 2-3, linkers 2, others 1).
+--   crossing - packs of swarmers that cross the arena on a heading instead
+--              of chasing (Crossing_Config in spawnmanager.lua for the keys
+--              and defaults: size, every, first, packs, reenter, aim,
+--              spread, spacing, width, edges).
+-- A level's one-shot `specials` = {{type =, at = share of the wave's quota}}
+-- come once a wave. Tuning falls back to the SPAWN_DIRECTOR_* globals:
+-- fill_time, ramp = {from=, to=} (the debug arena; see
+-- documentation/spawn_tuning.md). The README's "Levels" section has each
+-- level's full rationale and arithmetic.
 LEVEL_SPAWN_POOLS = {
+  -- Place 1. Chasers and one slow, armoured body: learn to kite, focus fire
+  -- and walk over the cores. Waves: 5, 6, 7 swarmers and a tank.
   [1] = {
     spawn_director = {
-      -- swarmers and a tank: the small archers start on level 2
       setpoints = { swarmer = 15, tank = 1 },
     },
   },
+  -- Place 2. Ranged pressure behind a thin swarm: small archers post up at
+  -- the edges and creep in between shots, and a pulsar parks once a wave and
+  -- fires compass volleys. Pick targets (an archer is five cores for six
+  -- shots) and step between the pulsar's lines. Waves: 4, 5, 5 swarmers; 1,
+  -- 2, 2 archers; a pulsar at 40% of each quota.
   [2] = {
     spawn_director = {
-      setpoints = { swarmer = 15, tank = 2, small_archer = 1 },
+      setpoints = { swarmer = 12, small_archer = 1.75 },
     },
-    -- One-shot miniboss-style special: fires once at 30% kill progress.
-    -- Spawns offscreen and walks to a nearby park point.
     specials = {
-      {type = 'pulsar', at = 0.3},
+      {type = 'pulsar', at = 0.4},
     },
   },
+  -- Place 3. No chasers: packs of swarmers stampede across the arena at
+  -- where the party stands (dodge them, or hold the lane and mow them
+  -- head-on before they arrive), while mortars shell the ground under the
+  -- party, so standing still in the lane costs too. Waves: packs of 5-7
+  -- (6-8, 7-9) every ~6 s, 14/16/18 crossing alive at most; 1, 1, 2 mortars.
   [3] = {
     spawn_director = {
-      setpoints = { swarmer = 20, tank = 2 },
+      setpoints = { mortar = 1.6 },
+      crossing = { size = {5, 7}, every = 6, first = 2, packs = 2, aim = 'party' },
     },
   },
+  -- Place 4. Priority targets inside a swarm: darts cut straight through
+  -- the swarm faster than the party moves and blow up on it, and splitters
+  -- burst into three more swarmers. Shoot the darts first, pop splitters
+  -- away from the party. Waves: 6, 7, 8 swarmers; 1, 1, 2 darts; 1, 1, 2
+  -- splitters.
   [4] = {
     spawn_director = {
-      setpoints = { swarmer = 22, tank = 1, small_archer = 2 },
+      setpoints = { swarmer = 18, dart = 1.6, splitter = 1.6 },
     },
   },
+  -- 5 is not played; 6 is the Stompy boss.
   [5] = {
     spawn_director = {
       setpoints = { swarmer = 22, tank = 2, small_archer = 2 },
     },
   },
-  -- 6 is stompy boss. 7-10 (T2) are built below.
-}
-
--- T2 levels: specials removed pending the miniboss-special rework (pulsar);
--- swarmer/tank/small_archer lanes only for now.
-for _, lvl in ipairs({7, 8, 9, 10}) do
-  LEVEL_SPAWN_POOLS[lvl] = {
+  -- Place 6, the first no-swarmer level (opens with place 2). Slow tanks
+  -- walk in to bump the party while snipers aim a telegraphed line from
+  -- anywhere on the map: keep moving (the sniper) without backing into a
+  -- tank, and spend the shots on tanks (five cores for 11 shots).
+  -- Waves: 2, 2, 3 tanks; 1, 1, 2 snipers.
+  [7] = {
     spawn_director = {
-      setpoints = { swarmer = 26, tank = 2, small_archer = 3 },
+      setpoints = { tank = 2.6, sniper = 1.6 },
     },
-  }
-end
+  },
+  -- Place 7. Intercept: packs cross the middle and turn back at the far
+  -- side until killed, so the party has to cut across their lane, while
+  -- lasers lock a beam onto a troop and fire it 1.5 s later: step off the
+  -- line, then back into the pack's path. Waves: packs of 4-6 (5-7, 5-8)
+  -- every ~8 s, 12/13/15 crossing alive at most; 1, 1, 2 lasers.
+  [8] = {
+    spawn_director = {
+      setpoints = { laser = 1.6 },
+      crossing = { size = {4, 6}, every = 8, first = 2, packs = 2, reenter = true, aim = 'center' },
+    },
+  },
+  -- Place 8, no swarmers. Both enemies want to be close: roach pairs shoot
+  -- at 80 px and pulse walkers burst 55 px around themselves, and both are
+  -- slower than the Marine, whose range is 159. Kite: never hold ground.
+  -- Waves: 2, 2, 3 roaches (in pairs); 1, 1, 2 pulse walkers.
+  [9] = {
+    spawn_director = {
+      setpoints = { roach = 2.6, pulse_walker = 1.6 },
+      groups = { roach = 2 },
+    },
+  },
+  -- Place 9, before the Dragon. A hatchery parks at an edge once a wave and
+  -- hatches brood while the swarm presses and slimes cross the arena leaving
+  -- poison: push through to the spawner or farm its brood, without being
+  -- pinned in the pools. Waves: 7, 8, 9 swarmers (brood count among them);
+  -- 1, 1, 2 slimes; a spawner at 25% of each quota.
+  [10] = {
+    spawn_director = {
+      setpoints = { swarmer = 21, slime = 1.6 },
+    },
+    specials = {
+      {type = 'spawner', at = 0.25},
+    },
+  },
+}
 
 -- Per-type spawn group size for the dynamic cadence. Each group member counts
 -- toward the cadence's "specials on screen" increment.
@@ -122,7 +180,7 @@ local DEBUG_SPECIAL_TYPES = {
   'archer', 'goblin_archer', 'big_goblin_archer',
   'firewall_caster', 'turret', 'shooter', 'spawner', 'tank', 'pulsar',
   -- Custom specials added in this pass:
-  'splitter', 'pulse_walker', 'drone_carrier', 'linker',
+  'splitter', 'pulse_walker', 'drone_carrier', 'linker', 'dart',
 }
 
 function Build_Debug_Level_Entry()

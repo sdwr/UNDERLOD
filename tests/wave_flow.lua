@@ -65,8 +65,10 @@ dofile('spawns/levelmanager.lua')
 SCALED_ENEMY_HP = function(level, base) return base end
 REGULAR_ENEMY_HP, SPECIAL_ENEMY_HP = 45, 280
 -- the swarmer's multiplier gives the Zergling's 35 hp (combat_stats.lua)
-enemy_type_to_stats = {swarmer = {hp = 35 / 45}, tank = {hp = 0.4}, small_archer = {hp = 0.4}, pulsar = {hp = 1.92}}
-enemy_to_round_power = {swarmer = 10, tank = 100, small_archer = 100, pulsar = 300}
+enemy_type_to_stats = {swarmer = {hp = 35 / 45}, tank = {hp = 0.4}, small_archer = {hp = 0.4}, pulsar = {hp = 1.92},
+  mortar = {hp = 1.4}, sniper = {hp = 1}, laser = {hp = 1.4}, roach = {hp = 1}, pulse_walker = {hp = 1},
+  dart = {hp = 0.24}, splitter = {hp = 1}, slime = {hp = 1.4}, spawner = {hp = 1}}
+enemy_to_round_power = {swarmer = 10, tank = 100, small_archer = 100, pulsar = 300, mortar = 200, sniper = 200}
 dofile('prestige/prestige.lua')
 dofile('spawns/spawnmanager.lua')
 dofile('prestige/core_particle.lua')
@@ -74,7 +76,7 @@ dofile('prestige/core_particle.lua')
 -- enemies: plain tables that appear where they are sent and die when told
 local arena
 local sent = {}
-Spawn_Enemy = function(a, type, location)
+Spawn_Enemy = function(a, type, location, offset, heading, extra)
   local swarmer = type == 'swarmer'
   local e = {is_enemy = true, type = type, class = swarmer and 'regular_enemy' or 'special_enemy', x = location.x, y = location.y,
     -- hp as the game scales it (SCALED_ENEMY_HP is wrapped by prestige.lua)
@@ -85,6 +87,8 @@ Spawn_Enemy = function(a, type, location)
     a.spawn_manager:on_enemy_removed(self)
     Spawn_Core_Drops(self)
   end
+  for k, v in pairs(extra or {}) do e[k] = v end
+  e.path_heading, e.sent_at = heading, frame / 60
   table.insert(a.main.objects, e)
   sent[#sent + 1] = e
 end
@@ -260,6 +264,82 @@ for _ = 1, 120 do tick(1/60) end
 check(alive('pulsar') == 1, 'the pulsar comes at 30% of the quota')
 for _ = 1, 600 do tick(1/60) end
 check(alive('pulsar') == 1, 'once')
+
+-- level 3's crossing packs: whole packs on their cadence, under their cap,
+-- and no chasing swarmers
+do
+  local packs = {}
+  local real_send = Spawn_Crossing_Pack
+  Spawn_Crossing_Pack = function(a, plan, pack)
+    packs[#packs + 1] = {at = frame / 60, n = #plan.members, heading = plan.heading, reenter = pack.reenter}
+    return real_send(a, plan, pack)
+  end
+  Prestige.new_run(3)
+  Prestige.set_position(3, 1)
+  arena = new_arena(3)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  local start = frame / 60
+  local most = 0
+  local function crossing_alive()
+    local n = 0
+    for _, e in ipairs(arena.main.objects) do if not e.dead and e.crossing then n = n + 1 end end
+    return n
+  end
+  for _ = 1, 60 * 60 do
+    tick(1/60)
+    most = math.max(most, crossing_alive())
+  end
+  check(#packs >= 2 and packs[1].at - start < 3, 'the first pack comes soon: ' .. (packs[1] and packs[1].at - start or -1))
+  for i, p in ipairs(packs) do
+    check(p.n >= 5 and p.n <= 7 and not p.reenter, 'a pack of 5 to 7 that leaves: ' .. p.n)
+    if i > 1 then check(p.at - packs[i - 1].at >= 6 * (1 - SPAWN_DIRECTOR_JITTER) - 1e-6, 'packs keep their cadence') end
+  end
+  check(most <= 14 and crossing_alive() >= 10, 'at most 14 crossing alive, and the lane fills: ' .. most)
+  local chasers, members = 0, 0
+  for _, e in ipairs(sent) do
+    if e.type == 'swarmer' and not e.crossing and e.sent_at and e.sent_at >= start then chasers = chasers + 1 end
+    if e.crossing then
+      members = members + 1
+      check(e.director_slot == 'crossing' and e.path_heading and e.crossing_pack, 'a member walks its pack\'s heading')
+    end
+  end
+  check(chasers == 0 and members == most, 'no chasing swarmers on level 3')
+  check(alive('mortar') == 1, 'and one mortar')
+  -- the lane is full: killing members makes room for the next pack
+  local n = #packs
+  for _ = 1, 8 do kill_one('swarmer') end
+  for _ = 1, 60 * 8 do tick(1/60) end
+  check(#packs > n, 'room brings the next pack')
+  Spawn_Crossing_Pack = real_send
+end
+
+-- level 7 (place 6) has no swarmers and fills its quota from its slots
+do
+  Prestige.new_run(7)
+  Prestige.set_position(7, 1)
+  arena = new_arena(7)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  local start = #sent
+  local done = completed
+  for _ = 1, 600 do tick(1/60) end
+  check(alive('tank') == 2 and alive('sniper') == 1 and alive('swarmer') == 0, 'two tanks and a sniper')
+  local kills = 0
+  while completed == done and kills < 50 do
+    kill_one(kills % 3 == 2 and 'sniper' or 'tank')
+    kills = kills + 1
+    for _ = 1, 240 do tick(1/60) end
+  end
+  check(completed == done + 1 and kills <= 5, 'its refilling tanks and snipers fill wave 1 in ' .. kills .. ' kills')
+  for i = start + 1, #sent do check(sent[i].type ~= 'swarmer', 'never a swarmer') end
+end
 
 -- no quota on a boss level, and no drops
 Prestige.set_position(6, 1)

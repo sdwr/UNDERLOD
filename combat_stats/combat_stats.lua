@@ -116,9 +116,8 @@ enemy_attack_cooldowns = {
   ['stomper'] = attack_cooldowns['fast'],
   ['plasma'] = attack_cooldowns['fast'],
   ['spread'] = attack_cooldowns['fast'],
-  -- Mortar's heavy lob is hard to dodge when it spams; +1.5s on top of
-  -- 'fast' (1.1s) gives the player a real beat between shells.
-  ['mortar'] = attack_cooldowns['fast'] + 1.5,
+  -- Mortar: seconds between walking volleys (see mortar.lua fire_volley).
+  ['mortar'] = 6.5,
   -- Arcspread fires a 4-arc fan that blankets a wide area; at the old
   -- 'medium' (1.5s) cadence it was overtuned — near-constant pressure with
   -- little room to dodge between volleys. Pushed well past 'very-slow' to
@@ -127,6 +126,8 @@ enemy_attack_cooldowns = {
   ['cleaver'] = attack_cooldowns['slow'],
   ['charger'] = attack_cooldowns['slow'],
   ['summoner'] = attack_cooldowns['slow'],
+  -- Spawner: seconds between brood hatches once parked.
+  ['spawner'] = 5.0,
   ['seeker'] = attack_cooldowns['very-slow'],
   -- Zergling: one contact hit per cooldown (Enemy:update_contact_attack).
   ['swarmer'] = SC2.zergling.cooldown,
@@ -751,14 +752,22 @@ enemy_type_to_stats = {
 
     ['arcspread'] = {  },
     ['assassin'] = {},
-    ['laser'] = {},
-    ['mortar'] = {  },
+    -- Laser and mortar: 1.4 => 196 HP at L1 (with PRESTIGE_SPECIAL_HP).
+    ['laser'] = { hp = 1.4 },
+    ['mortar'] = { hp = 1.4, mvspd = 0.7 },
     ['rager'] = {  },
     ['spawner'] = {},
     ['stomper'] = {  },
     ['charger'] = {  },
     ['summoner'] = {},
     ['bomb'] = { hp = -0.25 },
+    -- Dart: fast angular glass cannon. hp 0.24 => 33.6 HP at L1 (with
+    -- PRESTIGE_SPECIAL_HP) and no armour: three Marine shots. 52 px/s, a
+    -- little faster than the Marine.
+    ['dart'] = { dmg = 1, hp = 0.24, mvspd = 2.6, base_def = 0 },
+    -- Splitter and pulse walker: the special base (140 HP at L1), 20 px/s.
+    ['splitter'] = { hp = 1 },
+    ['pulse_walker'] = { hp = 1 },
     ['firewall_caster'] = {  },
 }
 
@@ -897,6 +906,11 @@ _set_unit_base_stats = function(unit)
         unit.base_hp = SCALED_ENEMY_HP(level, REGULAR_ENEMY_HP)
         unit.base_dmg = SCALED_ENEMY_DAMAGE(level, REGULAR_ENEMY_DAMAGE)
         unit.base_mvspd = SCALED_ENEMY_MS(level, REGULAR_ENEMY_MS)
+        -- a spawner's brood: half a swarmer's hp and damage
+        if unit.mini_swarmer then
+          unit.base_hp = unit.base_hp * 0.5
+          unit.base_dmg = unit.base_dmg * 0.5
+        end
 
         --store baseline for burn max hp calculation
         unit.baseline_hp = unit.base_hp

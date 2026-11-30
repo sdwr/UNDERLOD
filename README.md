@@ -115,8 +115,9 @@ picked up its quota: `PRESTIGE_WAVE_QUOTA` (20) on wave 1 and
 `PRESTIGE_WAVE_QUOTA_STEP` (8) more each wave. The pickup sound rises in pitch
 as the quota fills (`PRESTIGE_PICKUP_PITCH`). Cores are only the objective:
 nothing is kept. Enemies keep coming until the quota is met; a level's
-one-shot specials (the pulsar on level 2) come once a wave at their `at`
-share of the quota.
+one-shot specials (the pulsar on place 2, the spawner on place 9) come once
+a wave at their `at` share of the quota. The levels are described under
+"Levels" below.
 
 **The blast.** When a wave's quota is met a ring goes out from the party
 (`WaveBlast`, `PRESTIGE_BLAST_SECONDS`): every enemy it passes dies and drops
@@ -195,7 +196,207 @@ goes back to the level list with the same level selected and a fresh tree.
 - `ctrl+g` on the level list gives a point.
 - Tests (plain Lua, no LOVE), from the repo root: `lua tests/prestige_tree.lua`,
   `lua tests/level_list_smoke.lua`, `lua tests/tree_view_smoke.lua`,
-  `lua tests/wave_flow.lua` and `lua tests/sc2_stats.lua`.
+  `lua tests/wave_flow.lua`, `lua tests/level_design.lua`,
+  `lua tests/sc2_stats.lua`, `lua tests/mortar_shell.lua`,
+  `lua tests/stompy_pinball.lua`, `lua tests/dart_target.lua`,
+  `lua tests/spawner.lua` and `lua tests/enemy_archer_target.lua`.
+
+### Levels
+
+The numbers below are for three Marines at 66 damage a second (3 x 13.5
+every 0.61 s, before any tree node; the +20% centre node, always bought,
+makes it 79). Enemies other than the swarmer and the dart have armour 25,
+so a shot does 10.8 to them: "effective hp" below is hp x 1.25 for them.
+Enemy hp follows the authored curve by the level's authored number: x1 on
+1-3, x1.2 on 4, x1.96 on 7-9 and x2.24 on 10, so the second row's enemies
+have about twice the first row's hp; damage grows +10% a step (x1.2 on 7-9,
+x1.3 on 10). Cores per kill are measured against a swarmer on the same level
+(`Prestige.drop_count`), so a wave's quota of 20, 28 and 36 cores is close
+to 20, 28 and 36 swarmers' worth of hp whatever the enemy, except that a
+small special (tank, small archer: five cores for 1.6 swarmers of hp; the
+dart: five cores for one) is cheaper. "Seconds" is the quota's effective hp,
+killed in the mix the field holds, at 66 dps: time spent shooting, not the
+wall-clock length of a wave, which is longer by the walk-ins, the dodging and
+the pickups (a guess: two to three times). With the quotas as they are, no
+level's wave 1 reaches 30 s of shooting; see the end of this section.
+`tests/level_design.lua` prints these figures.
+
+**Place 1 (authored 1): swarmers and a tank.** The first thing a new player
+sees, kept as it was: 5, 6 and 7 Zerglings alive and one tank (56 hp, 12
+px/s, bumps for 20). Chasers at the Marine's own speed teach kiting and
+walking over the cores; the tank is the first thing worth focusing (five
+cores for six shots). Wave 1 is about 12 kills, 490 hp, 7 s of shooting;
+wave 3 about 24 kills, 14 s. Rewards Swift (attack speed) or Power.
+
+**Place 2 (authored 2): swarmers, small archers and a pulsar.** Ranged
+pressure behind a thin swarm (4, 5, 5 alive). Small archers (1, 2, 2) post up
+at the edges and creep 30 px toward the middle between aimed shots, so they
+end up in range if left alone; a pulsar (269 hp, ten cores) parks once a
+wave at 40% of the quota and fires four-way volleys that alternate between
+the compass axes and the diagonals. It asks the player to pick targets (an
+archer is five cores for six shots, the best trade on the level) and to
+stand between the pulsar's lines while shooting the swarm. Wave 1 is about
+11 kills, 470 hp, 7 s (plus the pulsar's 336 effective hp for ten cores).
+Rewards Power, then Multi-shot.
+
+**Place 3 (authored 3): crossing packs and mortars.** No chasers at all.
+Packs of 5-7 Zerglings (6-8, 7-9 on later waves; at most 14, 16, 18 crossing)
+enter from an edge every ~6 s in ranks of three and run in a straight line at
+where the party stood, out the far side; they hit any troop they run
+through. Mortars (1, 1, 2; 196 hp, seven cores) keep to range and drop three
+shells round a troop every 6.5 s after a 1.5 s warning. The packs say "get
+out of the lane, or hold it and mow the pack head-on" (a pack of six is 18
+shots, about 3.7 s, and it closes 159 px in 3.2 s); the mortars punish
+holding still, and a pack that gets past is gone with its cores. Wave 1 is
+about 14 kills, 700 hp, 11 s. Rewards Multi-shot and Splash (the packs are
+dense) and attack speed.
+
+**Place 4 (authored 4): swarmers, darts and splitters.** The last level
+before Stompy, at x1.2 hp: 6, 7, 8 Zerglings (5% of them poison swarmers, as
+the level had), with darts (1, 1, 2) and splitters (1, 1, 2). A dart locks
+onto the nearest troop, cuts straight through the swarm at 54 px/s (faster
+than the Marine, so it cannot be outrun) and explodes for 22 in a 28 px
+radius; it is 40 hp with no armour, three shots, and five cores if shot down
+(none if it explodes). A splitter (168 hp) bursts into three swarmers when it
+dies. Picking the dart out of the crowd is the level's skill; splitters are
+best popped at range. Running punishes the player here: the dart closes and
+the splits fan out. Wave 1 is about 10 kills, 630 hp, 10 s. Rewards Power
+(fewer shots per dart), Point blank and Splash.
+
+**Place 5: Stompy (authored 6).** The boss as it stands: a pinball charge
+that bounces off the screen's edges, mortar volleys of arcing shells, an
+avalanche of rocks every 12 s, and hunter swarmers it summons in threes. One
+wave; 3528 hp (x1.5 for a boss level), about 67 s of shooting with armour 25.
+
+**Place 6 (authored 7): tanks and snipers, no swarmers.** Opens with place
+2 and has the same feel of a few targets that matter, but nothing chases:
+tanks (2, 2, 3; 110 hp, 12 px/s, bump for 20) walk in slowly and snipers (1,
+1, 2; 274 hp) wander and aim a red line from anywhere on the map, locking it
+0.75 s before a 24-damage shot. Keep moving to slip the line without backing
+into a tank; the cores are in the tanks (five for eleven shots). Wave 1 is
+four kills, 820 hp, 12 s; wave 3 about seven kills, 24 s. Only two points:
+Power or Swift, nothing else.
+
+**Place 7 (authored 8): crossing packs that come back, and lasers.**
+Intercept instead of dodge: packs of 4-6 (5-7, 5-8; at most 12, 13, 15
+crossing) cross the middle every ~8 s and turn back at the far side, in
+formation, until killed; each Zergling is 69 hp here, six shots. Lasers (1,
+1, 2; 384 hp, seven cores) charge a beam at a troop for 2 s, lock its line for
+the last 1.5 s and fire it for 24 down the whole line. The party has to cut
+across a pack's path to shoot it head-on and step off a locked line at the
+same time. Wave 1 is about 14 kills, 1370 hp, 21 s. Rewards Multi-shot and
+Splash against the packs, attack speed.
+
+**Place 8 (authored 9): roaches and pulse walkers, no swarmers.** Both
+want to be close: roaches come in pairs (2, 2, 3; 274 hp) and shoot 24-damage
+bolts at 80 px; pulse walkers (1, 1, 2; 274 hp, 20 px/s) burst 55 px around
+themselves every 3.2 s after a 0.6 s ring. Both are slower than the Marine
+(32 and 20 px/s against 50) and the Marine's range is 159, so the level is
+kiting: holding ground is what it punishes. Wave 1 is four kills, 1370 hp,
+21 s; wave 3 about seven kills, 37 s. Rewards Power (fewer stops to shoot)
+and Point blank only if the player dares.
+
+**Place 9 (authored 10): swarmers, slimes and a spawner.** The last level
+before the Dragon, at x2.24 hp: 7, 8, 9 Zerglings (78 hp, six shots), slimes
+(1, 1, 2; 439 hp, seven cores) that cross the arena at 14 px/s laying a
+poison trail that lasts 30 s, and once a wave, at 25% of the quota, a spawner
+(314 hp) that parks inside the edge it came from and hatches six brood (half
+a Zergling: 39 hp, three shots, one core each) every 6 s while it has six
+or fewer. The slime trails close off the arena the player kites in, the
+swarm pins them against the trails, and the spawner is the choice: push
+through to kill it, or farm its cheap brood. Brood count among the swarmers
+alive, so the swarm thins while the brood are out. Wave 1 is about 11 kills,
+1570 hp, 24 s before the spawner. Rewards Splash and Multi-shot for the brood,
+Power for the spawner.
+
+**Place 10: the Dragon (authored 11).** The boss as it stands: fire breath
+and fire walls. One wave; 7350 hp (x1.4 after Stompy, x1.5 for a boss
+level), about 140 s of shooting with armour 25.
+
+On wave 1 times: the quota is a number of cores, and the cores are measured
+in swarmers' hp, so a wave's shooting time is about its quota x a swarmer's
+hp on that level / 66 (11 s on place 1, 21-24 s on places 7-9), whatever the
+enemy. Reaching 30-75 s of shooting would need bigger quotas; place 1 has to
+stay as it is and the core rules are unchanged, so the levels are not padded
+to that, and pressure comes from what is alive instead.
+
+### How a level is written
+
+A level is an entry in `LEVEL_SPAWN_POOLS` (`spawns/levelmanager.lua`):
+
+```lua
+[3] = {
+  spawn_director = {
+    setpoints = { mortar = 1.6 },          -- slots: how many alive
+    crossing = { size = {5, 7}, every = 6, first = 2, packs = 2, aim = 'party' },
+    groups = { roach = 2 },                -- optional: how many come at once
+  },
+  specials = { {type = 'pulsar', at = 0.4} }, -- optional: once a wave
+},
+```
+
+- `setpoints`: a slot is `swarmer` (the chasing swarm: `Prestige.swarm_cap`,
+  setpoint x `PRESTIGE_SWARM_ALIVE.base` x the wave's scale), any enemy type
+  by name (`Prestige.slot_cap`: floor(setpoint x the wave's scale), refilled
+  as they die), or `special` (a random type from `special_pool`). A
+  fractional setpoint grows over the waves: 1.6 gives 1, 1 and 2 alive, 2.6
+  gives 2, 2 and 3. Tanks wait for half the swarm to be in when the level has
+  a swarm.
+- `groups`: a type's group size; by default `Special_Cadence_Group_Size`
+  (roaches 2-3, linkers 2, the rest 1), cut to the slot's room.
+- `crossing`: packs of Zerglings that cross on a heading instead of chasing
+  (`Crossing_Config` in `spawns/spawnmanager.lua`): `size` (rolled, grown by
+  the wave's scale), `every` and `first` (seconds), `packs` (packs' worth of
+  members alive at once, at the largest size), `reenter` (turn back at the
+  far side until killed; otherwise a member that leaves is gone, with no
+  cores), `aim` (`'center'` or `'party'`), `spread` (aim jitter, px),
+  `spacing`, `width` (members abreast) and `edges`. A pack comes only when it
+  fits whole under its cap and `PRESTIGE_MAX_ALIVE`. They count as "Crossing
+  pack" on the level list and under their own slot, not the swarm's.
+- `specials`: one-shot enemies, once a wave when the wave's collected cores
+  reach `at` of its quota.
+
+A level without swarmers must name at least one refilling slot, since
+one-shot specials do not come back; `tests/level_design.lua` checks each
+wave's field can hold a quarter of wave 1's quota in cores at once.
+
+### Enemies brought over from master
+
+From master (c6754307), with what they need:
+
+- **Dart** (`enemies/regular/dart.lua`, new): a fast angular seeker that
+  locks onto the nearest troop, passes through other enemies (the
+  `passes_through` check in `Enemy`'s separation), shows a ring round its
+  target and explodes before it touches. Ported with its stats (`base_def` 0
+  here, so three shots at level 1), round power, colour, size, seek weight,
+  and the `draw_body` hook in `Enemy`'s fallback drawing. An exploding dart
+  drops no cores.
+- **Mortar** (reworked): a slow, knockback-immune walker that keeps to range
+  and lobs a three-shell volley every 6.5 s without stopping (in place of a
+  channelled cast). Its stats (hp 1.4, speed 0.7) and cadence. Its shells are
+  this branch's flat Stomp (`Mortar_Spell` without a `shell_style`).
+- **Spawner** (reworked): walks to a park point inside the edge it came in
+  by, turns static and hatches six brood every 5 s (plus a 1 s cast) while it
+  has room under twelve. Brood are half-hp, half-damage Zerglings
+  (`mini_swarmer` in `_set_unit_base_stats`); they drop a core each.
+- **Laser** (reworked): a 2 s charge, the last 1.5 s locked, a beam that
+  lingers 0.8 s and a body that turns with it. Ported with the enemy-side
+  parts of `Laser_Spell` (the beam outlives the cast, `face_beam`, and a
+  dead caster's spell now ends; the player-weapon parts were left out).
+- **Small archer** (improved): steps 30 px toward the middle between shots,
+  down to 70 px from it, and shoots the closest troop
+  (`Helper.Target:get_closest_troop`, ported). The archer, goblin archer and
+  big goblin archer got the same closest-troop targeting.
+- **Splitter** (fixed): its swarmers are sent from the arena's timer (the
+  splitter's own timer stops when it dies) and counted as pending spawns;
+  here also not when the blast killed it or once a blast has gone off.
+
+Considered and left out: master's tank, swarmer and hunter swarmer changes
+(they serve master's level orb, swarm clumping and orb-speed systems, which
+this branch does not have), master's critter brood look (no ported enemy
+uses it), and master's per-type `hp_scale` (a change to the hp curve).
+Tests ported with them: `tests/dart_target.lua`, `tests/spawner.lua`,
+`tests/enemy_archer_target.lua`.
 
 ### Marine and Zergling
 

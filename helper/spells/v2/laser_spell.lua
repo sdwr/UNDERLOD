@@ -170,12 +170,13 @@ end
 function Laser_Spell:update(dt)
   self.total_time = self.total_time + dt
   if not self.unit or self.unit.dead then
-    if not self.lasermode == 'fixed' then
+    if self.lasermode ~= 'fixed' then
       self:die()
     end
     return
   end
-  if self.lasermode ~= 'fixed' then
+  -- Once fired the beam just lingers; the caster may walk off mid-fade.
+  if self.lasermode ~= 'fixed' and not self.is_firing then
     if not table.any(unit_states_can_continue_cast, function(v) return self.unit.state == v end) then
       self:die()
       return
@@ -194,6 +195,15 @@ function Laser_Spell:update(dt)
   self:update_coords()
 
   self.current_laser_aim_width = math.max(0.5, self.laser_aim_width * (self.charge_time / self.charge_duration))
+
+  -- face_beam: the caster's body turns with the aim line and holds that
+  -- heading through the lock and the burst (Enemy:update skips its own
+  -- rotation while freezerotation is set).
+  if self.face_beam and self.unit and not self.unit.dead then
+    self.unit.freezerotation = true
+    self.unit:set_angle(self.r)
+    self.unit.r = self.r
+  end
 
   self:update_charge(dt)
   if self.is_firing then
@@ -275,6 +285,10 @@ function Laser_Spell:fire_laser()
     self:die()
   else 
     self:try_end_cast()
+    -- The cast is over but the beam lingers for fire_duration. Clear the
+    -- channel duration so Try_Cancel_Cast doesn't kill the spell for the
+    -- caster having left the channeling state.
+    self.spell_duration = 0
   end
   if self.charge_sound then self.charge_sound:stop() end
 end
@@ -390,6 +404,7 @@ end
 
 function Laser_Spell:die()
   if self.charge_sound then self.charge_sound:stop() end
+  if self.face_beam and self.unit then self.unit.freezerotation = false end
   Laser_Spell.super.die(self)
 end
 

@@ -1,5 +1,24 @@
 Helper.Target = {}
 
+-- The closest live troop within range of an object (any range when range is
+-- nil), straight from the teams: no onscreen filter.
+function Helper.Target:get_closest_troop(object, range)
+  local closest, closest_distance
+  local range_squared = (range or math.huge)^2
+  for _, team in ipairs(Helper.Unit.teams) do
+    for _, troop in ipairs(team.troops) do
+      if not troop.dead and not troop.untargetable then
+        local dx, dy = troop.x - object.x, troop.y - object.y
+        local distance = dx*dx + dy*dy
+        if distance <= range_squared and (not closest_distance or distance < closest_distance) then
+          closest, closest_distance = troop, distance
+        end
+      end
+    end
+  end
+  return closest
+end
+
 -- WARNING: routes through Group:get_closest_object_by_class, which filters on
 -- target.fully_onscreen. Only Enemy sets fully_onscreen (enemies/enemy.lua:164);
 -- Troops never set it, so this returns nil when called from an enemy looking

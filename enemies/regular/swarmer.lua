@@ -33,6 +33,12 @@ fns['init_enemy'] = function(self)
   self.contact_attack = true
   self.contact_reach = SC2_Pixels(SC2.zergling.range)
 
+  -- A crossing pack member walks its pack's heading across the arena instead
+  -- of chasing (Spawn_Crossing_Pack); it still hits a troop it runs into.
+  if self.crossing then
+    self.movement_options = {MOVEMENT_TYPE_PATH_ACROSS}
+  end
+
 
   self.attack_options = {}
 end

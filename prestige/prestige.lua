@@ -675,6 +675,7 @@ function Prestige.level_roster(level)
     for _, key in ipairs({'swarmer', 'tank', 'small_archer', 'special'}) do
       if points and points[key] then add(key) end
     end
+    if cfg.spawn_director and cfg.spawn_director.crossing then add('crossing_pack') end
     local rest = {}
     for key in pairs(points or {}) do
       if not seen[key] then table.insert(rest, key) end

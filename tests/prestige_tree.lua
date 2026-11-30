@@ -275,7 +275,7 @@ PRESTIGE_LEVEL_WAVES_BY_LEVEL[4] = nil
 check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.small_archer == nil and LEVEL_SPAWN_POOLS[2].spawn_director.setpoints.small_archer ~= nil, 'no small archers on level 1')
 if LEVEL_SPAWN_POOLS then
   local roster = table.concat(Prestige.level_roster(2), ',')
-  check(roster == 'Swarmer,Tank,Small archer,Pulsar', 'the roster is read from the spawn table: ' .. roster)
+  check(roster == 'Swarmer,Small archer,Pulsar', 'the roster is read from the spawn table: ' .. roster)
   check(#Prestige.level_roster(6) == 0, 'a boss level has none')
 end
 state = {}
@@ -449,17 +449,28 @@ do
   check(c1[1].swarm == 5 and c1[2].swarm == 6 and c1[3].swarm == 7, 'level 1: 5, 6 and 7 swarmers alive')
   check(c1[1].tank == 1 and c1[2].tank == 1 and c1[3].tank == 1 and c1[3].small == 0, 'level 1: one tank every wave, no small archers')
   local c2 = caps(2)
-  check(c2[1].swarm == 5 and c2[2].swarm == 6 and c2[3].swarm == 7, 'level 2: 5, 6 and 7 swarmers alive')
-  check(c2[1].tank == 2 and c2[3].tank == 2 and c2[1].small == 1 and c2[3].small == 1, 'level 2: two tanks and a small archer every wave')
+  check(c2[1].swarm == 4 and c2[2].swarm == 5 and c2[3].swarm == 5, 'level 2: 4, 5 and 5 swarmers alive')
+  check(c2[1].tank == 0 and c2[1].small == 1 and c2[2].small == 2 and c2[3].small == 2, 'level 2: no tanks, small archers 1, 2 and 2')
   local c10 = caps(10)
-  check(c10[1].swarm == 9 and c10[2].swarm == 10 and c10[3].swarm == 11, 'level 10: 9, 10 and 11 swarmers alive')
-  check(c10[1].small == 3 and c10[3].small == 3, 'its three small archers stay three')
+  check(c10[1].swarm == 7 and c10[2].swarm == 8 and c10[3].swarm == 9, 'level 10: 7, 8 and 9 swarmers alive')
+  check(c10[1].small == 0, 'and no small archers')
   check(Prestige.slot_cap(4, 1.15) == 4 and Prestige.slot_cap(4, 1.15^2) == 5 and Prestige.slot_cap(1, 1) == 1 and Prestige.slot_cap(2, 1.15) == 2, 'a slot grows only when the scaled setpoint reaches the next one')
   check(Prestige.slot_cap(20, 1.25) == 25, 'whole numbers count exactly')
   check(Prestige.swarm_cap(1, 1) == PRESTIGE_SWARM_MIN and PRESTIGE_SWARM_MIN == 3 and Prestige.swarm_cap(15, 100) == PRESTIGE_MAX_ALIVE and Prestige.slot_cap(3, 1000) == PRESTIGE_MAX_ALIVE, 'never fewer than the floor, never more than the overall cap')
+  -- every level has more alive on its last wave than its first: the swarm,
+  -- the named slots and the crossing packs together
+  local function alive_at(level, wave)
+    local d = LEVEL_SPAWN_POOLS[level].spawn_director
+    local s = Prestige.wave_scale(level, wave)
+    local n = 0
+    for slot, sp in pairs(d.setpoints) do
+      n = n + ((slot == 'swarmer') and Prestige.swarm_cap(sp, s) or Prestige.slot_cap(sp, s))
+    end
+    if d.crossing then n = n + Prestige.slot_cap(d.crossing.packs * d.crossing.size[2], s) end
+    return n
+  end
   for _, level in ipairs{1, 2, 3, 4, 7, 8, 9, 10} do
-    local sp = LEVEL_SPAWN_POOLS[level].spawn_director.setpoints
-    check(Prestige.swarm_cap(sp.swarmer, Prestige.wave_scale(level, 3)) > Prestige.swarm_cap(sp.swarmer, Prestige.wave_scale(level, 1)), 'level ' .. level .. ' sends more on its last wave than its first')
+    check(alive_at(level, 3) > alive_at(level, 1), 'level ' .. level .. ' sends more on its last wave than its first')
   end
 end
 
