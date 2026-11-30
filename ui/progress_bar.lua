@@ -40,8 +40,6 @@ function ProgressBar:init(args)
     for _, seg in ipairs(self.segments) do
       seg.segment_color = Color(0.66, 0.42, 1, self.fade_in and 0 or 1)
     end
-    self.threat_bg = fg[-10]:clone()
-    self.threat_fill = Color(1, 1, 1, 1)
     self.label_color = fg[0]:clone()
     self.quota_color = Color(0.78, 0.62, 1, 1)
   end
@@ -54,9 +52,7 @@ end
 
 -- A core bar is the level's waves' (its parent is the arena): it fills with
 -- the wave's cores collected against its quota, eased so a pickup is seen to
--- land, and drains back as the next wave starts. Beside it the threat.
-PROGRESS_BAR_THREAT_GAP = 7
-PROGRESS_BAR_THREAT_RADIUS = 8
+-- land, and drains back as the next wave starts.
 function ProgressBar:update_cores(dt)
   local arena = self.parent
   local sm = arena and arena.spawn_manager
@@ -67,17 +63,6 @@ function ProgressBar:update_cores(dt)
   local share = (self.quota and self.quota > 0) and self.collected / self.quota or 0
   self.core_shown = (self.core_shown or 0) + (share - (self.core_shown or 0)) * math.min(1, (dt or 0) * 12)
   seg.progress = self.core_shown * seg.max_progress
-  self.threat = sm.threat and sm:threat() or 1
-end
-
--- calm green, through yellow, to red as threat fills
-local function threat_rgb(share)
-  if share < 0.5 then
-    local t = share / 0.5
-    return 0.35 + (1 - 0.35)*t, 0.75 + (0.8 - 0.75)*t, 0.55 + (0.2 - 0.55)*t
-  end
-  local t = (share - 0.5) / 0.5
-  return 1 + (0.95 - 1)*t, 0.8 + (0.2 - 0.8)*t, 0.2
 end
 
 function ProgressBar:begin_fade_in()
@@ -104,18 +89,6 @@ function ProgressBar:draw()
     local text = self.collected .. '/' .. self.quota
     local w = pixul_font:get_text_width(text)
     graphics.print_centered(text, pixul_font, self.x - self.shape.w/2 - 8 - w/2, self.y, 0, 1, 1, nil, nil, self.quota_color)
-
-    -- the threat: a circle off the bar's right end with its number in it,
-    -- ringed in a colour that goes from calm to red as it climbs
-    local cx, cy, cr = self.x + self.shape.w/2 + PROGRESS_BAR_THREAT_GAP + PROGRESS_BAR_THREAT_RADIUS, self.y, PROGRESS_BAR_THREAT_RADIUS
-    local share = Prestige.threat_share(self.threat)
-    local r, g, b = threat_rgb(share)
-    self.threat_fill.r, self.threat_fill.g, self.threat_fill.b, self.threat_fill.a = r, g, b, a
-    self.threat_bg.a = a
-    graphics.circle(cx, cy, cr + 1.5, self.bgcolor)
-    graphics.circle(cx, cy, cr, self.threat_bg)
-    graphics.circle(cx, cy, cr, self.threat_fill, 1.5)
-    graphics.print_centered(tostring(math.floor((self.threat or 1) + 1e-6)), pixul_font, cx, cy, 0, 1, 1, nil, nil, self.threat_fill)
   end
 end
 

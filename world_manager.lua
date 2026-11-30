@@ -556,8 +556,8 @@ end
 
 -- The run's next wave begins in the same arena, straight after the blast:
 -- no wipe, nothing rebuilt, the party stays where it stands. Only the spawn
--- manager is replaced (with the new wave's quota); the arena's threat
--- carries on, and the bar reads the new quota by itself.
+-- manager is replaced (with the new wave's quota and scale); the bar reads
+-- the new quota by itself.
 function WorldManager:start_next_wave_in_place()
   local arena = self.current_arena
   if not arena or arena.dead or arena.died then return end

@@ -645,12 +645,13 @@ function SpawnManager:init(arena)
     self.spawning_elapsed = 0
     -- A non-boss level is played as waves in one arena: enemies keep coming
     -- until the party has picked up the wave's quota of cores
-    -- (Prestige.wave_quota); how many are alive at once grows with the
-    -- level's threat. The debug arena keeps its kill quota.
+    -- (Prestige.wave_quota); how many are alive at once is set by the wave
+    -- (Prestige.wave_scale). The debug arena keeps its kill quota.
     if not Is_Boss_Level(arena.level) and not Prestige.debug and not Prestige.is_debug(arena.level)
       and not (self.level_data and self.level_data.debug_spawn_queue)
       and self.level_data and self.level_data.spawn_config and self.level_data.spawn_config.spawn_director then
       self.core_quota = Prestige.wave_quota(arena.level, Prestige.wave)
+      self.wave_scale = Prestige.wave_scale(arena.level, Prestige.wave)
       arena.wave_cores = 0
     end
 
@@ -668,27 +669,20 @@ function SpawnManager:level_progress()
   return (quota and quota > 0) and math.min((self.wave_kill_power or 0) / quota, 1) or 0
 end
 
--- the level's threat (1 outside a wave's quota mode); it climbs with the
--- seconds the arena has spent fighting waves (arena.threat_seconds)
-function SpawnManager:threat()
-  if not self.core_quota then return 1 end
-  return Prestige.threat(self.arena.threat_seconds)
-end
-
 -- how many of a director slot other than the swarm may be alive: its
--- setpoint, grown by threat in a wave
+-- setpoint, scaled by the wave in a wave
 function SpawnManager:slot_cap(slot)
   local d = self.spawn_director
   local sp = (d and d.setpoints[slot]) or 1
   if not self.core_quota then return sp end
-  return Prestige.slot_cap(sp, self:threat())
+  return Prestige.slot_cap(sp, self.wave_scale)
 end
 
--- the swarm's target: by threat in a wave (Prestige.swarm_cap), the
+-- the swarm's target: by the wave in a wave (Prestige.swarm_cap), the
 -- setpoint ramped by progress otherwise
 function SpawnManager:swarm_setpoint(ramp)
   local d = self.spawn_director
-  if self.core_quota then return Prestige.swarm_cap(d.setpoints['swarmer'], self:threat()) end
+  if self.core_quota then return Prestige.swarm_cap(d.setpoints['swarmer'], self.wave_scale) end
   return math.max(1, (d.setpoints['swarmer'] or 1) * (ramp or 1))
 end
 
@@ -874,10 +868,9 @@ function SpawnManager:update(dt)
     end
 
     if self.state == 'spawning' and self.core_quota then
-      -- A wave: threat climbs only while it is fought. It ends the moment
-      -- its quota is collected, with the arena's blast.
+      -- A wave ends the moment its quota is collected, with the arena's
+      -- blast.
       self.spawning_elapsed = (self.spawning_elapsed or 0) + dt
-      self.arena.threat_seconds = (self.arena.threat_seconds or 0) + dt
       self:tick_spawn_pools(dt)
       if self:quota_met() and not self.arena.died then
         self:change_state('finished')
@@ -1207,7 +1200,7 @@ function SpawnManager:tick_swarmer_lane(dt, counts)
   d.swarmer_next_fire = base * mult * (1 + random:float(-j, j))
 end
 
--- Swarmers in a wave: a capped number alive, growing with threat
+-- Swarmers in a wave: a capped number alive, set by the wave
 -- (Prestige.swarm_cap). A clump comes whenever there is room (the game's
 -- own clump sizes, cut to the room there is), so they are replaced as they
 -- are killed, until the wave's quota is collected.
@@ -1242,8 +1235,8 @@ function SpawnManager:tick_spawn_director(dt, counts)
   local ramp = d.ramp_from + (d.ramp_to - d.ramp_from) * progress
 
   -- Per-slot weights: fractional deficit below setpoint, zero at or above it.
-  -- Non-swarmer slots use their setpoint as a hard cap (slot_cap: grown by
-  -- threat in a wave) — the ramp doesn't apply (fractional tanks make no
+  -- Non-swarmer slots use their setpoint as a hard cap (slot_cap: scaled by
+  -- the wave in a wave) — the ramp doesn't apply (fractional tanks make no
   -- sense); only the swarmer lane may exceed its own.
   -- Swarmers are NOT in this queue — they spawn on their own cadence in
   -- tick_swarmer_lane. They stay in d.setpoints for the tank gate and for the

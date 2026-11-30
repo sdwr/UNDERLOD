@@ -28,6 +28,11 @@ fns['init_enemy'] = function(self)
   self.class = 'regular_enemy'
   self.baseIdleTimer = 0
 
+  -- The Zergling's melee: a hit every SC2.zergling.cooldown on a troop it
+  -- touches (Enemy:update_contact_attack), instead of the bump on contact.
+  self.contact_attack = true
+  self.contact_reach = SC2_Pixels(SC2.zergling.range)
+
 
   self.attack_options = {}
 end

@@ -231,6 +231,65 @@ function ArrowProjectile:die()
   self.dead = true
 end
 
+-- Whether a hitscan shot from unit can hit target now: both alive, and the
+-- target's centre within range (default: the unit's attack sensor).
+function Hitscan_Target_Valid(unit, target, range)
+  if not unit or unit.dead or not target or target.dead then return false end
+  range = range or (unit.attack_sensor and unit.attack_sensor.rs) or unit.attack_range or 0
+  return math.distance(unit.x, unit.y, target.x, target.y) <= range
+end
+
+-- An instant shot: the target takes the damage at once as a primary hit
+-- (crits, on-primary-hit procs, knockback and kill credit as an arrow's
+-- hit), with the arrow's release sound and a tracer line. Does nothing if
+-- the target is not valid (Hitscan_Target_Valid).
+-- args: unit, target, damage (number or function), color, volume, pitch
+HitscanShot = Object:extend()
+HitscanShot.__class_name = 'HitscanShot'
+function HitscanShot:init(args)
+  local unit, target = args.unit, args.target
+  if not Hitscan_Target_Valid(unit, target) then return end
+
+  local pitch = args.pitch or 1
+  local volume = args.volume or 2
+  if unit.get_attack_pitch_multiplier then pitch = pitch * unit:get_attack_pitch_multiplier() end
+  if unit.get_attack_volume_multiplier then volume = volume * unit:get_attack_volume_multiplier() end
+  table.random({arrow_release1, arrow_release2, arrow_release3}):play{volume = volume, pitch = pitch}
+
+  ShotTracer{group = main.current.effects, src = unit, dst = target, color = args.color}
+  Helper.Damage:primary_hit(target, get_dmg_value(args.damage), unit, DAMAGE_TYPE_PHYSICAL, true)
+end
+
+-- A thin straight line from a shooter to what it hit, fading out.
+-- args: src, dst (anything with x, y), color, w, duration
+ShotTracer = Object:extend()
+ShotTracer.__class_name = 'ShotTracer'
+ShotTracer:implement(GameObject)
+function ShotTracer:init(args)
+  self:init_game_object(args)
+  local angle = math.atan2(self.dst.y - self.src.y, self.dst.x - self.src.x)
+  -- start at the shooter's edge, not its centre
+  local offset = 4
+  self.x1, self.y1 = self.src.x + math.cos(angle) * offset, self.src.y + math.sin(angle) * offset
+  self.x2, self.y2 = self.dst.x, self.dst.y
+  self.x, self.y = self.x1, self.y1
+  self.w = self.w or SHOT_TRACER_WIDTH
+  self.duration = self.duration or 0.08
+  self.color = (self.color or blue[0]):clone()
+  -- faint: a hint of where the shot went, not a beam
+  self.color.a = SHOT_TRACER_ALPHA
+  self.t:tween(self.duration, self.color, {a = 0}, math.linear, function() self.dead = true end)
+  self.t:tween(self.duration, self, {w = 0.5}, math.linear)
+end
+
+function ShotTracer:update(dt)
+  self:update_game_object(dt)
+end
+
+function ShotTracer:draw()
+  graphics.line(self.x1, self.y1, self.x2, self.y2, self.color, self.w)
+end
+
 
 Arcspread = Object:extend()
 Arcspread.__class_name = 'Arcspread'

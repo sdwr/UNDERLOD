@@ -1,6 +1,6 @@
 -- The waves of a level, played in one arena, with the engine stubbed out:
--- the core quota, drops and pickups, threat and the caps it drives, the
--- one-shot specials, and the end-of-wave blast.   lua tests/wave_flow.lua
+-- the core quota, drops and pickups, the caps each wave sets, the one-shot
+-- specials, and the end-of-wave blast.   lua tests/wave_flow.lua
 unpack = unpack or table.unpack
 math.atan2 = math.atan2 or math.atan
 loadstring = loadstring or load
@@ -64,7 +64,8 @@ LEVEL_SPAWN_POOLS = nil
 dofile('spawns/levelmanager.lua')
 SCALED_ENEMY_HP = function(level, base) return base end
 REGULAR_ENEMY_HP, SPECIAL_ENEMY_HP = 45, 280
-enemy_type_to_stats = {swarmer = {hp = 0.28}, tank = {hp = 0.4}, small_archer = {hp = 0.4}, pulsar = {hp = 1.92}}
+-- the swarmer's multiplier gives the Zergling's 35 hp (combat_stats.lua)
+enemy_type_to_stats = {swarmer = {hp = 35 / 45}, tank = {hp = 0.4}, small_archer = {hp = 0.4}, pulsar = {hp = 1.92}}
 enemy_to_round_power = {swarmer = 10, tank = 100, small_archer = 100, pulsar = 300}
 dofile('prestige/prestige.lua')
 dofile('spawns/spawnmanager.lua')
@@ -77,7 +78,7 @@ Spawn_Enemy = function(a, type, location)
   local swarmer = type == 'swarmer'
   local e = {is_enemy = true, type = type, class = swarmer and 'regular_enemy' or 'special_enemy', x = location.x, y = location.y,
     -- hp as the game scales it (SCALED_ENEMY_HP is wrapped by prestige.lua)
-    max_hp = swarmer and SCALED_ENEMY_HP(a.level, REGULAR_ENEMY_HP) * 0.28 or SCALED_ENEMY_HP(a.level, SPECIAL_ENEMY_HP) * enemy_type_to_stats[type].hp * PRESTIGE_SPECIAL_HP}
+    max_hp = swarmer and SCALED_ENEMY_HP(a.level, REGULAR_ENEMY_HP) * enemy_type_to_stats.swarmer.hp or SCALED_ENEMY_HP(a.level, SPECIAL_ENEMY_HP) * enemy_type_to_stats[type].hp * PRESTIGE_SPECIAL_HP}
   function e:die()
     if self.dead then return end
     self.dead = true
@@ -103,7 +104,7 @@ Helper.Unit.teams = {{troops = {troop}}}
 local completed = 0
 local function new_arena(level)
   local a = {level = level, offset_x = 0, offset_y = 0, t = Trigger(), main = make_group(), effects = make_group(),
-    threat_seconds = 0, spawn_epoch = 0, wave_cores = 0,
+    spawn_epoch = 0, wave_cores = 0,
     level_list = {[level] = {spawn_config = LEVEL_SPAWN_POOLS[level]}}}
   function a:wave_complete() completed = completed + 1 end
   function a:init_spawn_manager() self.spawn_manager = SpawnManager(self) end
@@ -145,19 +146,18 @@ check(sm.core_quota == 20 and arena.wave_cores == 0 and sm:level_progress() == 0
 sm.timer = 0.5
 sm:change_state('entry_delay')
 for _ = 1, 20 do tick(1/60) end
-check(arena.threat_seconds == 0 and sm.state == 'entry_delay', 'threat does not climb before the wave starts')
+check(sm.state == 'entry_delay' and sm.wave_scale == 1, 'wave 1 waits, at scale 1')
 for _ = 1, 20 do tick(1/60) end
 check(sm.state == 'spawning', 'then the wave is fought')
 
 -- ten seconds unopposed: the swarm fills to its cap and no further
 for _ = 1, 600 do tick(1/60) end
-check(math.abs(arena.threat_seconds - (10 + 1/6)) < 0.1, 'threat counts the seconds fought: ' .. arena.threat_seconds)
-local threat = sm:threat()
-check(threat > 1.2 and threat < 1.25, 'threat ' .. threat .. ' after ten seconds')
-local cap = Prestige.swarm_cap(15, threat)
-check(alive('swarmer') >= cap - 6 and alive('swarmer') <= cap, 'about ' .. cap .. ' swarmers are alive (' .. alive('swarmer') .. ')')
-check(alive('tank') <= Prestige.slot_cap(1, threat) and alive('small_archer') <= Prestige.slot_cap(1, threat), 'tanks and small archers stay within their caps')
-check(alive('tank') == 1 and alive('small_archer') == 0, 'one tank at this threat, and no small archers on level 1')
+check(sm:swarm_setpoint() == 5 and sm:slot_cap('tank') == 1, 'level 1 wave 1: 5 swarmers, one tank')
+check(alive('swarmer') == 5, '5 swarmers are alive (' .. alive('swarmer') .. ')')
+check(alive('tank') == 1 and alive('small_archer') == 0, 'one tank, and no small archers on level 1')
+-- the number alive does not climb while the wave is fought
+for _ = 1, 60 * 120 do tick(1/60) end
+check(alive('swarmer') == 5 and alive('tank') == 1 and sm:swarm_setpoint() == 5, 'two minutes later: still 5 and one (' .. alive('swarmer') .. ')')
 check(particles() == 0, 'nothing has dropped')
 
 -- killing: each swarmer drops a core, the troop picks it up, the pitch climbs
@@ -165,24 +165,21 @@ local e = kill_one('swarmer')
 check(particles() == 1 and e.core_dropped, 'a swarmer drops a core')
 for _ = 1, 30 do tick(1/60) end
 check(arena.wave_cores == 1 and particles() == 0 and #pitches == 1 and math.abs(pitches[1] - Prestige.pickup_pitch(1, 20)) < 0.05, 'the troop picks it up, with its sound')
-local far = {is_enemy = true, type = 'swarmer', class = 'regular_enemy', x = 30, y = 30, max_hp = 12.6, die = sent[1].die}
+local far = {is_enemy = true, type = 'swarmer', class = 'regular_enemy', x = 30, y = 30, max_hp = 35, die = sent[1].die}
 table.insert(arena.main.objects, far)
 far:die()
 for _ = 1, 30 do tick(1/60) end
 check(particles() == 1 and arena.wave_cores == 1, 'a core out of reach stays on the floor')
 kill_one('tank')
 for _ = 1, 40 do tick(1/60) end
-check(arena.wave_cores == 7, 'a tank drops six: ' .. arena.wave_cores)
-local before = arena.threat_seconds
+check(arena.wave_cores == 6, 'a tank drops five: ' .. arena.wave_cores)
 while arena.wave_cores < 19 do kill_one('swarmer'); tick(1/60) end
 for _ = 1, 30 do tick(1/60) end
 check(arena.wave_cores >= 19 and completed == 0 or completed == 1, 'the wave goes on until its quota')
 while completed == 0 do kill_one('swarmer'); tick(1/60) end
 check(completed == 1 and sm.state == 'finished' and sm:quota_met(), 'the quota met ends the wave')
 check(arena.wave_cores >= 20 and pitches[#pitches] >= 1.7, 'the last pickups ring high')
-local threat_at_end = arena.threat_seconds
 for _ = 1, 60 do tick(1/60) end
-check(arena.threat_seconds == threat_at_end, 'threat stops while the wave is over')
 local n = alive()
 check(n > 0 and particles() >= 1, 'enemies and a stray core are left for the blast')
 
@@ -198,7 +195,7 @@ check(done == 1 and alive() == 0 and particles() == 0, 'the blast kills everythi
 for _, x in ipairs(sent) do if x.dead and x.no_core_drop then reach_dead = true end end
 check(reach_dead and arena.wave_cores >= 20, 'the enemies it killed are flagged to drop nothing')
 
--- the next wave in the same arena: a new quota, threat carried on
+-- the next wave in the same arena: a new quota, a few more enemies
 do
   local d = sm.spawn_director
   -- an enemy sent just before the blast is not let in afterwards
@@ -219,22 +216,33 @@ check(sm.core_quota == 28 and sm:quota_met() == false, 'wave 2 asks for 28')
 sm.timer = PRESTIGE_WAVE_START_DELAY
 sm:change_state('entry_delay')
 for _ = 1, 60 do tick(1/60) end
-check(arena.threat_seconds == threat_at_end and sm.state == 'entry_delay', 'threat waits through the beat between waves')
-check(sm:threat() == Prestige.threat(threat_at_end), 'and carries on from where the last wave left it')
+check(sm.state == 'entry_delay' and math.abs(sm.wave_scale - 1.15) < 1e-9, 'wave 2 waits through the beat, at scale 1.15')
 for _ = 1, 600 do tick(1/60) end
-check(sm.state == 'spawning' and alive('swarmer') > 0, 'the next wave comes')
-check(Prestige.hp_mult(1, 2) == Prestige.hp_mult() and Prestige.wave == 2, 'and is tougher')
+check(sm.state == 'spawning' and alive('swarmer') == 6 and alive('tank') == 1, 'the next wave comes: 6 swarmers and one tank (' .. alive('swarmer') .. ')')
+check(Prestige.hp_mult(1, 2) == Prestige.hp_mult(1, 1) and Prestige.wave == 2, 'its enemies as tough as before')
+for _ = 1, 60 * 120 do tick(1/60) end
+check(alive('swarmer') == 6 and alive('tank') == 1, 'and as many two minutes later')
 
--- a long fight: threat keeps climbing, the caps with it, never past the overall cap
-arena.threat_seconds = 45 * 3
+-- the last wave: one more again
+Prestige.wave_cleared({level = 1})
+Prestige.set_position(1, Prestige.run.wave)
+sm:change_state('finished')
+arena.spawn_epoch = arena.spawn_epoch + 1
+WaveBlast{group = arena.effects, x = troop.x, y = troop.y, arena = arena, duration = 0.6}
+for _ = 1, 60 do tick(1/60) end
+check(alive() == 0, 'the blast clears wave 2')
+arena.wave_cores = 0
+arena:init_spawn_manager()
+sm = arena.spawn_manager
+sm.timer = 0
+sm:change_state('entry_delay')
+for _ = 1, 600 do tick(1/60) end
+check(sm.core_quota == 36 and alive('swarmer') == 7 and alive('tank') == 1, 'wave 3: 36 cores, 7 swarmers and one tank (' .. alive('swarmer') .. ')')
+
+-- never past the overall cap, however big the wave
+sm.wave_scale = 1000
 for _ = 1, 1200 do tick(1/60) end
-threat = sm:threat()
-check(threat > 4, 'threat ' .. threat)
-check(alive('swarmer') > Prestige.swarm_cap(15, 2) and alive('swarmer') <= Prestige.swarm_cap(15, threat), 'more swarmers as threat climbs: ' .. alive('swarmer'))
-check(alive('tank') >= 2 and alive('tank') <= Prestige.slot_cap(1, threat), 'and more tanks: ' .. alive('tank'))
-arena.threat_seconds = 45 * 100
-for _ = 1, 1200 do tick(1/60) end
-check(alive() <= PRESTIGE_MAX_ALIVE, 'never more than ' .. PRESTIGE_MAX_ALIVE .. ' alive: ' .. alive())
+check(alive() <= PRESTIGE_MAX_ALIVE and alive() >= PRESTIGE_MAX_ALIVE - 10, 'never more than ' .. PRESTIGE_MAX_ALIVE .. ' alive: ' .. alive())
 
 -- level 2's pulsar comes once a wave, at its share of the quota
 Prestige.new_run(2)
@@ -259,10 +267,36 @@ arena = new_arena(6)
 arena.level_list = {[6] = {}}
 main.current.current_arena = arena
 arena:init_spawn_manager()
-check(arena.spawn_manager.core_quota == nil and arena.spawn_manager:threat() == 1, 'a boss level has no quota and no threat')
+check(arena.spawn_manager.core_quota == nil and arena.spawn_manager.wave_scale == nil, 'a boss level has no quota and no wave scale')
 local boss = {is_enemy = true, type = 'tank', class = 'boss', x = troop.x, y = troop.y, max_hp = 1e5, die = sent[1].die}
 table.insert(arena.main.objects, boss)
 boss:die()
 check(particles() == 0, 'and drops nothing')
+
+-- the HUD: the core bar and its count, and nothing else beside it
+do
+  local circles, prints = 0, {}
+  graphics = {
+    push = function() end, pop = function() end,
+    rectangle = function() end,
+    circle = function() circles = circles + 1 end,
+    print_centered = function(t) prints[#prints + 1] = t end,
+  }
+  Rectangle = function(x, y, w, h) return {x = x, y = y, w = w, h = h} end
+  local function ramp() return setmetatable({}, {__index = function() return Color(0.5, 0.5, 0.5, 1) end}) end
+  bg, fg, yellow = ramp(), ramp(), ramp()
+  pixul_font = {get_text_width = function(_, t) return #t * 4 end, h = 8}
+  dofile('ui/progress_bar.lua')
+  Prestige.set_position(1, 1)
+  arena = new_arena(1)
+  arena.ui = make_group()
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  arena.wave_cores = 7
+  local bar = ProgressBar{group = arena.ui, parent = arena, w = 240, h = 5, x = 240, y = 13, progress = 0, waves_power = {1}, cores = true}
+  bar:update(1/60)
+  bar:draw()
+  check(circles == 0 and #prints == 1 and prints[1] == '7/20', 'the core bar shows its count and no circle')
+end
 
 print('wave_flow: ' .. passed .. ' checks passed')

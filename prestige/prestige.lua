@@ -7,10 +7,10 @@
 -- PRESTIGE_LEVEL_WAVES waves in one arena, one after another with no stop
 -- (a boss level is one wave, the boss fight). Killed enemies drop cores; a
 -- wave ends when the party has picked up its quota of them, with a blast
--- that wipes the field and brings the party back to full. Threat climbs with
--- the time spent fighting and brings more enemies at once. Dying ends the
--- run; clearing the last wave clears the level and opens the next. Only
--- which levels are cleared is kept between runs.
+-- that wipes the field and brings the party back to full. Each wave has a
+-- few more enemies alive at once than the one before. Dying ends the run;
+-- clearing the last wave clears the level and opens the next. Only which
+-- levels are cleared is kept between runs.
 
 Prestige = {}
 
@@ -40,8 +40,9 @@ PRESTIGE_LEVEL_POINTS = {base = 2, per_level = 1}
 PRESTIGE_NODE_PRICE = 1
 -- Enemy hp, times what the authored curve (SCALED_ENEMY_HP) gives: this on a
 -- level's first wave, and this many times more at each wave after. A boss
--- level's one wave has its own number.
-PRESTIGE_WAVE_HP = 2
+-- level's one wave has its own number. 1: a level-1 swarmer has the
+-- Zergling's hp (SC2 in combat_stats.lua).
+PRESTIGE_WAVE_HP = 1
 PRESTIGE_WAVE_HP_GROWTH = 1
 PRESTIGE_BOSS_LEVEL_HP = 1.5
 -- Enemy damage, times the authored curve.
@@ -65,23 +66,23 @@ PRESTIGE_PICKUP_COLLECT_DISTANCE = 4
 -- The pickup sound's pitch: from the first with none of the wave's quota
 -- collected to the second as the quota is met.
 PRESTIGE_PICKUP_PITCH = {from = 0.9, to = 1.8}
--- Threat: 1 when a level starts, +1 for every PRESTIGE_THREAT_SECONDS spent
--- fighting its waves (not the walk-in, the blast or the beat after it). It
--- carries on from wave to wave. The threat meter is full at
--- PRESTIGE_THREAT_FULL.
-PRESTIGE_THREAT_SECONDS = 45
-PRESTIGE_THREAT_FULL = 5
+-- Each wave of a level has this many times the enemies alive at once of the
+-- wave before (Prestige.wave_scale). The number alive stays the same while
+-- a wave is fought.
+PRESTIGE_WAVE_GROWTH = 1.15
 -- Swarmers alive at once: the level's authored swarm (its spawn_director
--- setpoint) times base times threat, never fewer than PRESTIGE_SWARM_MIN.
+-- setpoint) times base times the wave's scale, never fewer than
+-- PRESTIGE_SWARM_MIN.
 -- New ones come in clumps (SWARMER_GROUP_MIX) whenever there is room, this
 -- many seconds apart at the fastest.
-PRESTIGE_SWARM_ALIVE = {base = 0.8}
-PRESTIGE_SWARM_MIN = 4
+-- 0.33: 5 Zerglings on level 1's first wave (setpoint 15) against three
+-- Marines, then 6, then 7.
+PRESTIGE_SWARM_ALIVE = {base = 0.33}
+PRESTIGE_SWARM_MIN = 3
 PRESTIGE_SWARM_SPAWN_GAP = 0.5
 -- The director's other slots (tanks, small archers, specials) may have
--- floor(setpoint * (1 + (threat - 1) * this)) alive.
-PRESTIGE_THREAT_SLOT_SHARE = 0.5
--- No more than this many enemies alive at once, whatever the threat.
+-- floor(setpoint * the wave's scale) alive.
+-- No more than this many enemies alive at once.
 PRESTIGE_MAX_ALIVE = 70
 -- Special enemies (tanks, the small archer, the pulsar and the rest) have
 -- this share of the hp they would otherwise have.
@@ -123,7 +124,7 @@ PRESTIGE_SET_PIECES = {
 -- meteors, lightning balls, and the constants named below: orbs, turrets,
 -- Storm's chain lightning) were authored against enemies with a fifth of
 -- the hp they had at an hp multiplier of 5, where this was 4. It follows
--- the first wave's multiplier: 4 * 2 / 5.
+-- the first wave's multiplier: 4 * 1 / 5.
 PRESTIGE_FIXED_DAMAGE = 4 * PRESTIGE_WAVE_HP / 5
 PRESTIGE_FIXED_DAMAGE_CONSTANTS = {'ORBITAL_DAMAGE', 'TURRET_DAMAGE', 'SHOCK_PROC_DAMAGE'}
 -- other constants of the game's that a rare node reads, and its words
@@ -132,6 +133,8 @@ PRESTIGE_CONSTANTS = {
 }
 PRESTIGE_SET_TEXT = {
   resonance = '+50% damage per element afflicting the target (burn/chill/shock)',
+  -- the Archer's shots are hitscan: extra shots go to other enemies
+  multi_shot = 'Each attack also hits 2 other enemies in range (for 25% damage)',
 }
 -- Troops in each unit. No node adds troops.
 PRESTIGE_UNIT_TROOPS = {archer = 3, sword = 1, shotgun = 1, laser = 1}
@@ -709,7 +712,7 @@ function Prestige.dmg_mult(level, wave)
   return PRESTIGE_ENEMY_DAMAGE
 end
 
--- ---------------------------------------------------------------- waves, cores and threat
+-- ---------------------------------------------------------------- waves and cores
 -- The cores to pick up on a wave of a level, or nil (a boss level and the
 -- debug arena have no quota).
 function Prestige.wave_quota(level, wave)
@@ -718,25 +721,25 @@ function Prestige.wave_quota(level, wave)
   return PRESTIGE_WAVE_QUOTA + PRESTIGE_WAVE_QUOTA_STEP * (wave - 1)
 end
 
--- the threat after this many seconds of fighting
-function Prestige.threat(seconds)
-  return 1 + math.max(0, seconds or 0) / PRESTIGE_THREAT_SECONDS
+-- How many times wave 1's enemies alive at once a wave of a level has:
+-- PRESTIGE_WAVE_GROWTH a wave. 1 on a boss level and in the debug arena.
+function Prestige.wave_scale(level, wave)
+  if Prestige.is_boss(level) or Prestige.is_debug(level) then return 1 end
+  wave = math.max(1, math.min(Prestige.level_waves(level), wave or 1))
+  return PRESTIGE_WAVE_GROWTH ^ (wave - 1)
 end
 
--- how full the threat meter is, 0 to 1
-function Prestige.threat_share(threat)
-  return math.max(0, math.min(1, ((threat or 1) - 1) / (PRESTIGE_THREAT_FULL - 1)))
-end
-
--- how many swarmers may be alive: setpoint is the level's authored swarm
-function Prestige.swarm_cap(setpoint, threat)
-  local n = math.floor((setpoint or 0) * PRESTIGE_SWARM_ALIVE.base * math.max(1, threat or 1) + 0.5)
+-- how many swarmers may be alive: setpoint is the level's authored swarm,
+-- scale the wave's (Prestige.wave_scale)
+function Prestige.swarm_cap(setpoint, scale)
+  local n = math.floor((setpoint or 0) * PRESTIGE_SWARM_ALIVE.base * (scale or 1) + 0.5)
   return math.min(PRESTIGE_MAX_ALIVE, math.max(PRESTIGE_SWARM_MIN, n))
 end
 
--- how many of one of the director's other slots may be alive
-function Prestige.slot_cap(setpoint, threat)
-  local n = math.floor((setpoint or 0) * (1 + (math.max(1, threat or 1) - 1) * PRESTIGE_THREAT_SLOT_SHARE) + 1e-9)
+-- how many of one of the director's other slots may be alive: whole ones
+-- only, so a slot grows when the scaled setpoint reaches the next one
+function Prestige.slot_cap(setpoint, scale)
+  local n = math.floor((setpoint or 0) * (scale or 1) + 1e-9)
   return math.min(PRESTIGE_MAX_ALIVE, n)
 end
 

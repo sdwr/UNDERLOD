@@ -291,6 +291,8 @@ function Enemy:update(dt)
       return
     end
 
+    if self.contact_attack then self:update_contact_attack(dt) end
+
     --get target / rotate to target
     if self.target and self.target.dead then self.target = nil end
     
@@ -403,6 +405,29 @@ function Enemy:set_pinball_collision(on)
     end
   end
   self.fixture:setMask(unpack(masks))
+end
+
+-- A contact attacker (the swarmer) hits the nearest friendly it touches for
+-- self.dmg once every attack_cooldown seconds. At most one frame of lateness
+-- carries into the next wait, so a held contact averages exactly one hit per
+-- cooldown. Touching is overlapping a circle of the body's radius plus
+-- contact_reach.
+function Enemy:update_contact_attack(dt)
+  if self.dead or self.is_launching then return end
+  if self.state == unit_states['stunned'] or self.state == unit_states['frozen'] then return end
+  if not self.attack_cooldown or (self.attack_cooldown_timer or 0) > 0 then return end
+  local radius = (self.shape and (self.shape.rs or self.shape.w / 2)) or 0
+  local reach = Circle(self.x, self.y, radius + (self.contact_reach or 0))
+  local target, best
+  for _, other in ipairs(self:get_objects_in_shape(reach, main.current.friendlies)) do
+    if not other.dead and other.hit then
+      local d = self:distance_to_object(other)
+      if not best or d < best then target, best = other, d end
+    end
+  end
+  if not target then return end
+  self.attack_cooldown_timer = self.attack_cooldown + math.max(self.attack_cooldown_timer or 0, -dt)
+  target:hit(self.dmg, self, DAMAGE_TYPE_PHYSICAL, true)
 end
 
 function Enemy:set_idle()
@@ -777,6 +802,9 @@ function Enemy:on_collision_enter(other, contact)
         self:bounce(contact:getNormal())
 
     elseif table.any(main.current.friendlies, function(v) return other:is(v) end) then
+      -- a contact attacker neither bounces off nor is hurt by touching a
+      -- troop: it hits on its own cooldown (update_contact_attack)
+      if self.contact_attack then return end
       if self.class == 'regular_enemy' then
         local duration = KNOCKBACK_DURATION_ENEMY
         local push_force = ENEMY_KNOCKBACK_FORCE_TROOP_COLLISION

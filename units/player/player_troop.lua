@@ -613,6 +613,8 @@ function Troop:on_collision_enter(other, contact)
   elseif table.any(main.current.enemies, function(v) return other:is(v) end) then
     -- A pinball-charging boss applies its own shove and damage.
     if other.pinball_charging then return end
+    -- A contact attacker (the swarmer) hits on its own cooldown instead.
+    if other.contact_attack then return end
 
     local duration = KNOCKBACK_DURATION_ENEMY
     local push_force = LAUNCH_PUSH_FORCE_ENEMY

@@ -146,6 +146,12 @@ function Cast:cast()
   if DEBUG_SPELLS then
     print('cast spell', self.unit, self.name)
   end
+  -- a cast whose target is no longer valid when it lands is cancelled, as
+  -- one whose target leaves range during the cast is
+  if self.valid_on_cast and not self.valid_on_cast(self) then
+    self:cancel()
+    return
+  end
   self.spelldata.x = self.x
   self.spelldata.y = self.y
   self.spelldata.unit = self.unit

@@ -29,9 +29,6 @@ function Arena:init(args)
 
   self.last_spawn_enemy_time = love.timer.getTime()
 
-  -- Seconds spent fighting this level's waves: the level's threat
-  -- (Prestige.threat). Carries on from wave to wave in the same arena.
-  self.threat_seconds = 0
   -- Moved on by each wave's blast: enemies still on their way are not sent.
   self.spawn_epoch = 0
   -- cores picked up on the wave being fought
@@ -85,8 +82,8 @@ function Arena:create_walls()
 end
 
 function Arena:create_gold_counter()
-  -- the run's level and wave: a line of its own under the core bar and the
-  -- threat meter, centred (a Text2's x is its middle)
+  -- the run's level and wave: a line of its own under the core bar,
+  -- centred (a Text2's x is its middle)
   self.gold_counter = GoldCounter{group = self.ui, parent = self, x = gw/2, y = LEVEL_MAP_Y_POSITION + 12, offset_x = self.offset_x, offset_y = self.offset_y}
 end
 
@@ -95,12 +92,12 @@ function Arena:create_progress_bar()
     return -- No progress bar for boss levels
   end
 
-  -- Waves: the bar fills with the wave's cores collected, with the threat
-  -- meter under it (see ProgressBar:update_cores). The same bar serves
-  -- every wave: it reads the arena's spawn manager as it is replaced.
+  -- Waves: the bar fills with the wave's cores collected (see
+  -- ProgressBar:update_cores). The same bar serves every wave: it reads the
+  -- arena's spawn manager as it is replaced.
   if self.spawn_manager and self.spawn_manager.core_quota then
     self.progress_bar = ProgressBar{
-      -- narrow enough to leave room at its ends for the count and the threat
+      -- narrow enough to leave room at its left end for the count
       group = self.ui, parent = self, w = 240, h = 5,
       x = gw/2, y = LEVEL_MAP_Y_POSITION, offset_x = self.offset_x, offset_y = self.offset_y,
       progress = 0,

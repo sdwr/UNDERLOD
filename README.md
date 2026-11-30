@@ -127,25 +127,25 @@ arena. After the last wave the same blast clears the level, which opens the
 next, and the level list comes back (`PRESTIGE_WAVE_END_DELAY` later). If the
 party dies the run is over. There is no timer.
 
-**Threat.** Threat is 1 when a level starts and climbs by 1 every
-`PRESTIGE_THREAT_SECONDS` (45) spent fighting its waves (not the walk-in, the
-blast or the beat after it); it carries on from wave to wave, so clearing
-waves quickly keeps it low. Swarmers alive at once are the level's authored
-swarm (its `spawn_director` setpoint) times `PRESTIGE_SWARM_ALIVE.base` (0.8)
-times threat (12 on level 1 to start), never fewer than `PRESTIGE_SWARM_MIN`,
+**Each wave a little bigger.** Each wave of a level has
+`PRESTIGE_WAVE_GROWTH` (1.15) times the enemies alive at once of the wave
+before (`Prestige.wave_scale`: 1, 1.15, 1.3225; 1 on a boss level). The
+number is set when the wave starts and does not change while it is fought.
+Swarmers alive at once are the level's authored swarm (its `spawn_director`
+setpoint) times `PRESTIGE_SWARM_ALIVE.base` (0.33) times the wave's scale,
+rounded (5, 6 and 7 on level 1), never fewer than `PRESTIGE_SWARM_MIN` (3),
 arriving in clumps (`SWARMER_GROUP_MIX`) at most every
 `PRESTIGE_SWARM_SPAWN_GAP` seconds. The director's other slots (tanks, small
-archers, specials) may have `floor(setpoint * (1 + (threat - 1) *
-PRESTIGE_THREAT_SLOT_SHARE))` alive. No more than `PRESTIGE_MAX_ALIVE` enemies
-are alive at once.
+archers, specials) may have `floor(setpoint * scale)` alive, so a slot only
+grows once its scaled setpoint reaches the next whole number. No more than
+`PRESTIGE_MAX_ALIVE` enemies are alive at once. Enemy hp does not grow from
+wave to wave; the quota does.
 
 **The HUD** at the top: the wave's core bar with "collected/quota" at its left
-end, the threat as a circle with its number in it at the bar's right end
-(ringed green to red, red at `PRESTIGE_THREAT_FULL`), and the line "level N
-wave W/3" under the bar. A boss level shows only the line.
+end, and the line "level N wave W/3" under the bar. A boss level shows only the line.
 
-Difficulty: enemy hp is twice the authored curve on a level's first wave
-(`PRESTIGE_WAVE_HP`) and the same on every wave after (`PRESTIGE_WAVE_HP_GROWTH`, 1);
+Difficulty: enemy hp is the authored curve on a level's first wave
+(`PRESTIGE_WAVE_HP`, 1) and the same on every wave after (`PRESTIGE_WAVE_HP_GROWTH`, 1);
 a boss level's one wave is 1.5 (`PRESTIGE_BOSS_LEVEL_HP`). Enemy damage is as
 authored (`PRESTIGE_ENEMY_DAMAGE`). Special enemies have half their hp
 (`PRESTIGE_SPECIAL_HP`).
@@ -161,7 +161,7 @@ damage (1.2, 1.4, 1.6 times), each Swift piece +15% attack speed (1.15, 1.3,
 the shop's set numbers), and the two spine nodes are +20% each for the
 Archer's own troops (`PRESTIGE_UNIT_DAMAGE`; x1.4 with both). Point blank is
 up to 1.6 times the attack speed close in, and the rare nodes that deal a
-fixed amount of damage deal 1.6 times it (`PRESTIGE_FIXED_DAMAGE`, following
+fixed amount of damage deal 0.8 times it (`PRESTIGE_FIXED_DAMAGE`, following
 the first wave's hp). The Archer is level 1 and three troops
 (`PRESTIGE_UNIT_TROOPS`). Another unit is one row of `Prestige.UNITS` (with
 its own `Prestige.LAYOUT` table, or placed in its quarter by `qx`, `qy`) and
@@ -177,7 +177,8 @@ goes back to the level list with the same level selected and a fresh tree.
 "Reset save (hold)" on the main menu wipes the levels cleared and any run.
 
 - `prestige/prestige.lua`: the tree, the levels, quotas, drops, pickups,
-  threat and the difficulty curve, with every tuning constant at the top.
+  wave scaling and the difficulty curve, with every tuning constant at the
+  top.
 - `prestige/core_particle.lua`: core particles, their drops, and the
   end-of-wave blast.
 - `prestige/level_list_screen.lua`: the level list (the grid, the selected
@@ -189,11 +190,44 @@ goes back to the level list with the same level selected and a fresh tree.
   smeltworks-idle).
 - `world_manager.lua`: `start_next_wave_in_place` and `restore_party`;
   `level_classes/combat_level.lua`: `wave_complete` (the blast) and
-  `level_clear`; `spawns/spawnmanager.lua`: the core quota and the threat caps.
+  `level_clear`; `spawns/spawnmanager.lua`: the core quota and the caps each
+  wave sets.
 - `ctrl+g` on the level list gives a point.
 - Tests (plain Lua, no LOVE), from the repo root: `lua tests/prestige_tree.lua`,
-  `lua tests/level_list_smoke.lua`, `lua tests/tree_view_smoke.lua` and
-  `lua tests/wave_flow.lua`.
+  `lua tests/level_list_smoke.lua`, `lua tests/tree_view_smoke.lua`,
+  `lua tests/wave_flow.lua` and `lua tests/sc2_stats.lua`.
+
+### Marine and Zergling
+
+The Archer is a StarCraft II Marine and the swarmer a Zergling (Legacy of
+the Void multiplayer, numbers from Liquipedia's unit pages). The source
+numbers are the `SC2` block near the top of `combat_stats/combat_stats.lua`:
+
+| | HP | Armor | Damage | Attack cooldown | Range | Speed |
+|---|---|---|---|---|---|---|
+| Marine | 45 | 0 | 6 | 0.61 s | 5 | 3.15 |
+| Zergling | 35 | 0 | 5 | 0.497 s | melee (0.1) | 4.13 |
+
+Times and speeds are the "Faster" game speed values (what SC2 is played at),
+not the "Normal" ones, which are 1.4 times slower (`SC2_NORMAL`, kept only
+for `tests/sc2_stats.lua` to check against). Distances convert at
+`SC2_UNIT_PIXELS = TROOP_MS / 3.15` (about 31.7 px per SC2 unit), so the
+Marine's range is about 159 px. Movement is slowed by `SC2_SPEED_SCALE`
+(0.5): the Marine moves at 50 px/s. The Zergling's speed is not SC2's: it
+moves at `SC2_ZERGLING_SPEED_RATIO` (1) times the Marine, the same 50 px/s. The
+Marine hits for 13.5 (`SC2_MARINE_DAMAGE_MULT`, 2.25) at SC2's own 0.61 s
+(`SC2_MARINE_FIRE_RATE`, 1), not SC2's 6. Everything else is derived from the block: the archer's
+`TROOP_BASE_STATS` (in place of `TROOP_HP`, `TROOP_DAMAGE`, `TROOP_MS` and the
+default armour of 25), its cast (`SC2_MARINE_WINDUP`, 0.05 s) and cooldown
+(the rest of the 0.61 s), `TROOP_ARCHER_RANGE`, and the swarmer's
+`enemy_type_to_stats` multipliers, armour and cooldown. Level 1-3 swarmers
+have exactly these numbers; the authored level scaling still applies after.
+
+The Marine's shot is hitscan (`HitscanShot` in
+`helper/spells/v2/instants.lua`): as the cast ends the target takes the hit
+at once, with a short tracer line. Multi-shot's extra shots hit other enemies
+in range. A Zergling hits a troop it touches for its damage every 0.497 s
+(`Enemy:update_contact_attack`) instead of bumping into it.
 
 ### Dev notes at
 design doc:

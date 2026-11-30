@@ -17,6 +17,63 @@ TROOP_DAMAGE = 11
 -- Troop base movement speed. Fast: the whole game is paced around short
 -- (10-15s) levels, so repositioning has to be near-instant.
 TROOP_MS = 100
+
+-- ---------------------------------------------------------------- SC2 units
+-- The Archer is a StarCraft II Marine and the swarmer a Zergling (Legacy of
+-- the Void multiplayer, from Liquipedia's unit pages). Times and speeds are
+-- the "Faster" game speed values, the speed the game is played at; the
+-- "Normal" values in SC2_NORMAL are 1.4 times slower and are kept only to
+-- check against. Distances are SC2 units. Every number below is derived
+-- from this block.
+SC2 = {
+  marine   = {hp = 45, armor = 0, damage = 6, cooldown = 0.61,  range = 5,   speed = 3.15},
+  zergling = {hp = 35, armor = 0, damage = 5, cooldown = 0.497, range = 0.1, speed = 4.13},
+}
+SC2_FASTER_PER_NORMAL = 1.4
+SC2_NORMAL = {
+  marine   = {cooldown = 0.8608, speed = 2.25},
+  zergling = {cooldown = 0.696,  speed = 2.9531},
+}
+-- Game pixels per SC2 distance unit: chosen so the Marine moves at TROOP_MS.
+SC2_UNIT_PIXELS = TROOP_MS / SC2.marine.speed
+-- The Marine's attack lands this long into its attack cycle (the cast); the
+-- cooldown after it is the rest of SC2.marine.cooldown.
+SC2_MARINE_WINDUP = 0.05
+-- how strongly a shot's tracer line shows when it is fired (0 to 1), and its width
+SHOT_TRACER_ALPHA = 0.25
+SHOT_TRACER_WIDTH = 1
+
+-- An SC2 distance in game pixels.
+function SC2_Pixels(units)
+  return units * SC2_UNIT_PIXELS
+end
+
+-- All movement is slowed by this share, Marine and Zergling alike, while
+-- the distances (range, reach) stay at full scale.
+SC2_SPEED_SCALE = 0.5
+-- The Zergling's speed is not SC2's (4.13, 1.31 times the Marine's): it
+-- moves at this many times the Marine's speed.
+SC2_ZERGLING_SPEED_RATIO = 1
+-- The Marine hits harder than SC2's: its damage times the first (6 ->
+-- 13.5), at this many times SC2's shots a second (1: a full attack cycle of
+-- 0.61 s). Together 2.25 times SC2's damage a second.
+SC2_MARINE_DAMAGE_MULT = 2.25
+SC2_MARINE_FIRE_RATE = 1
+-- an SC2 movement speed in game pixels a second
+function SC2_Speed(units)
+  return units * SC2_UNIT_PIXELS * SC2_SPEED_SCALE
+end
+
+-- Troop types with base stats of their own, in place of TROOP_HP,
+-- TROOP_DAMAGE, TROOP_MS and the default defence of 25.
+TROOP_BASE_STATS = {
+  archer = {
+    hp = SC2.marine.hp,
+    dmg = SC2.marine.damage * SC2_MARINE_DAMAGE_MULT,
+    mvspd = SC2_Speed(SC2.marine.speed),
+    def = SC2.marine.armor,
+  },
+}
 -- Legacy constants (will be replaced)
 TROOP_BASE_COOLDOWN = 1.25
 TROOP_SWORDSMAN_BASE_COOLDOWN = 0.8
@@ -31,8 +88,9 @@ attack_cooldowns = {
 }
 
 troop_attack_cooldowns = {
-  -- SC2 Marine attack period feel (~0.45s on Faster speed).
-  ['archer'] = 0.45,
+  -- The Marine: the cast (SC2_MARINE_WINDUP) and this cooldown add up to
+  -- SC2.marine.cooldown / SC2_MARINE_FIRE_RATE.
+  ['archer'] = SC2.marine.cooldown / SC2_MARINE_FIRE_RATE - SC2_MARINE_WINDUP,
   -- Laser is a global-range piercing beam, so it's paced out with a 'slow'
   -- cooldown to make each shot a deliberate choice instead of spam.
   ['laser'] = attack_cooldowns['slow'],
@@ -70,6 +128,8 @@ enemy_attack_cooldowns = {
   ['charger'] = attack_cooldowns['slow'],
   ['summoner'] = attack_cooldowns['slow'],
   ['seeker'] = attack_cooldowns['very-slow'],
+  -- Zergling: one contact hit per cooldown (Enemy:update_contact_attack).
+  ['swarmer'] = SC2.zergling.cooldown,
   -- Slime pauses ~6s between 8-way pulses so the player has time to leave the
   -- previous pulse's danger zone before the next windup.
   ['slime'] = 6.0,
@@ -99,9 +159,8 @@ cast_times = {
 }
 
 troop_cast_times = {
-  -- Archer cast time set explicitly to 0.05s (below 'short' 0.15s) so the
-  -- arrow leaves the unit almost instantly after target acquisition.
-  ['archer'] = 0.05,
+  -- The Marine's shot lands this long after the attack starts.
+  ['archer'] = SC2_MARINE_WINDUP,
   ['laser'] = cast_times['instant'],
   ['swordsman'] = cast_times['short'],
   ['sword'] = cast_times['short'],
@@ -172,7 +231,8 @@ TROOP_SWORD_WEAPON_RANGE = 63
 -- TROOP_SHOTGUN_RANGE * 1.3 before disappearing, so there's a small
 -- ribbon of "stray hit" range past the engage distance.
 TROOP_SHOTGUN_RANGE = 76
-TROOP_ARCHER_RANGE = 95
+-- the Marine's range
+TROOP_ARCHER_RANGE = SC2_Pixels(SC2.marine.range)
 
 REGULAR_ENEMY_HP = 45
 REGULAR_ENEMY_DAMAGE = 15
@@ -632,31 +692,37 @@ unit_classes = {
 unit_stat_multipliers = {
     ['swordsman'] = { hp = 1.5, dmg = 1.25, def = 1.25, mvspd = 1 },
     ['laser'] = { hp = 1, aspd = 1, dmg = 1, def = 1, mvspd = 1 },
-    ['archer'] = { hp = 1.25, dmg = 1.5, def = 1, mvspd = 1 },
+    -- The archer's stats are the Marine's (TROOP_BASE_STATS), unmultiplied.
+    ['archer'] = { hp = 1, dmg = 1, def = 1, mvspd = 1 },
     -- Sword: melee AoE cone. With cooldown bumped 50% above 'fast' (cycle
-    -- ~1.80s vs archer's ~1.47s) single-target DPS is well below archer
-    -- (~7.9 vs ~11.2); the cone hitting 2+ enemies is the real upside,
-    -- and the unit stays tankier than archer to justify the melee commit.
+    -- ~1.80s) single-target DPS is ~7.9; the cone hitting 2+ enemies is the
+    -- real upside, and the unit is tanky to justify the melee commit.
     ['sword'] = { hp = 1.4, dmg = 1.3, def = 1.2, mvspd = 1.05 },
     -- Shotgun: 5-pellet random-spread, very short range (100). Dmg multi is
     -- per pellet, so max single-target burst at point-blank is 5 * 0.3 * base
-    -- ≈ 16.5 (≈ archer per-shot), with most pellets missing past mid range.
-    -- Tankier than archer to make the close engagement viable.
+    -- ≈ 16.5, with most pellets missing past mid range.
+    -- hp 1.2 to make the close engagement viable.
     ['shotgun'] = { hp = 1.2, dmg = 0.3, def = 1, mvspd = 1.05 },
 
     ['none'] = { hp = 1, dmg = 1, def = 1, mvspd = 1 },
 }
 
 enemy_type_to_stats = {
-    -- hp 0.28 => 12.6 HP at L1: dies to one archer shot (16.5 dmg - def 25
-    -- => 13.2 effective) through L3; level scaling makes it 2 shots from L4.
-    -- mvspd 2.2 => 40 against a troop's 100: closes on a party that stands
-    -- still, easy to walk away from
-    ['swarmer'] = { dmg = 0.5, hp = 0.28, mvspd = 2.2},
+    -- The Zergling: multipliers on the regular enemy's base that give
+    -- SC2.zergling's hp, damage and speed on levels 1-3 (where the level
+    -- scale is 0), and no armour. 35 hp is six Marine shots. Its
+    -- speed is the Marine's times SC2_ZERGLING_SPEED_RATIO.
+    ['swarmer'] = {
+      hp = SC2.zergling.hp / REGULAR_ENEMY_HP,
+      dmg = SC2.zergling.damage / REGULAR_ENEMY_DAMAGE,
+      mvspd = SC2_Speed(SC2.marine.speed * SC2_ZERGLING_SPEED_RATIO) / REGULAR_ENEMY_MS,
+      base_def = SC2.zergling.armor,
+    },
     ['hunter_swarmer'] = { dmg = 0.6, hp = 1.4, mvspd = 1.1 },
     -- Tank: slow, chunky body. No attacks, just contact pressure. hp=0.4
     -- on special_enemy base (280) = 112 HP at L1, ~220 at L7 with
     -- level/post-boss scaling - a soak target you have to commit damage to.
+    -- (Half that with PRESTIGE_SPECIAL_HP: 56 at L1, 1.6 Zerglings.)
     -- Full knockback immunity is set via `knockback_immune` in tank.lua's
     -- init_enemy (knockback_resistance caps at 0.8 so a flag is required).
     ['tank'] = { dmg = 1, hp = 0.4, mvspd = 0.6 },
@@ -817,15 +883,16 @@ _set_unit_base_stats = function(unit)
         unit.base_dmg = 5
         unit.base_mvspd = REGULAR_ENEMY_MS
     elseif unit.is_troop then
-        unit.base_hp = TROOP_HP
+        local own = TROOP_BASE_STATS[unit.character] or {}
+        unit.base_hp = own.hp or TROOP_HP
         unit.baseline_hp = unit.base_hp
 
         -- the prestige tree's first node multiplies every troop's damage, and
         -- a unit's damage nodes its own troops'
         local gate_mult = (Prestige and Prestige.damage_mult and Prestige.damage_mult()) or 1
         local unit_mult = (Prestige and Prestige.unit_damage_mult and Prestige.unit_damage_mult(unit.character)) or 1
-        unit.base_dmg = TROOP_DAMAGE * gate_mult * unit_mult
-        unit.base_mvspd = TROOP_MS
+        unit.base_dmg = (own.dmg or TROOP_DAMAGE) * gate_mult * unit_mult
+        unit.base_mvspd = own.mvspd or TROOP_MS
     elseif unit.class == 'regular_enemy' then
         unit.base_hp = SCALED_ENEMY_HP(level, REGULAR_ENEMY_HP)
         unit.base_dmg = SCALED_ENEMY_DAMAGE(level, REGULAR_ENEMY_DAMAGE)

@@ -876,6 +876,9 @@ function Unit:calculate_stats(first_run)
   self.base_area_dmg_m = 1
   self.base_area_size_m = 1
   self.base_def = 25
+  -- troop types with an armour of their own (TROOP_BASE_STATS)
+  local own_troop_stats = self.is_troop and TROOP_BASE_STATS and TROOP_BASE_STATS[self.character]
+  if own_troop_stats and own_troop_stats.def then self.base_def = own_troop_stats.def end
   self.class_hp_a = 0
   self.class_dmg_a = 0
   self.class_def_a = 0
@@ -947,6 +950,9 @@ function Unit:calculate_stats(first_run)
           self.class_dmg_m = amt
         elseif stat == buff_types['flat_def'] then
           self.class_def_a = amt
+        elseif stat == 'base_def' then
+          -- the type's own armour in place of the default 25
+          self.base_def = amt
         elseif stat == buff_types['percent_def'] then
           self.class_def_m = amt
         elseif stat == buff_types['mvspd'] then

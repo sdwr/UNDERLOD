@@ -377,7 +377,7 @@ check(Prestige.level_state(2) == 'locked' and type(Prestige.progress().cleared) 
 
 -- difficulty: hp by wave, damage as authored
 Prestige.set_position(1, 1)
-check(math.abs(SCALED_ENEMY_HP(1, 100) - 100 * PRESTIGE_WAVE_HP) < 1e-9 and PRESTIGE_WAVE_HP == 2, 'a first wave: hp twice the authored curve')
+check(math.abs(SCALED_ENEMY_HP(1, 100) - 100 * PRESTIGE_WAVE_HP) < 1e-9 and PRESTIGE_WAVE_HP == 1, 'a first wave: hp as the authored curve')
 check(SCALED_ENEMY_DAMAGE(1, 10) == authored_dmg(1, 10), 'damage as authored')
 check(PRESTIGE_WAVE_HP_GROWTH == 1 and Prestige.hp_mult(1, 5) == Prestige.hp_mult(1, 1), 'enemies have the same hp on every wave')
 for wave = 2, 5 do
@@ -388,7 +388,7 @@ Prestige.set_position(4, 3)
 check(math.abs(SCALED_ENEMY_HP(4, 100) - Prestige.authored_hp_fn(4, 100) * PRESTIGE_WAVE_HP * PRESTIGE_WAVE_HP_GROWTH^2) < 1e-6, 'the authored curve is kept under it')
 check(Prestige.hp_mult(7, 1) == Prestige.hp_mult(1, 1) and Prestige.hp_mult(10, 5) == Prestige.hp_mult(2, 5), 'nothing more from level to level')
 check(Prestige.hp_mult(6, 1) == 1.5 and Prestige.hp_mult(11, 3) == 1.5 and PRESTIGE_BOSS_LEVEL_HP == 1.5, 'a boss level: 1.5')
-check(math.abs(PRESTIGE_FIXED_DAMAGE - 1.6) < 1e-9, 'fixed damage follows the first wave\'s hp: 4 at 5, 1.6 at 2')
+check(math.abs(PRESTIGE_FIXED_DAMAGE - 0.8) < 1e-9, 'fixed damage follows the first wave\'s hp: 4 at 5, 0.8 at 1')
 
 -- the waves' quotas: 20 cores, 8 more each wave
 check(PRESTIGE_WAVE_QUOTA == 20 and PRESTIGE_WAVE_QUOTA_STEP == 8, 'quota 20, +8 a wave')
@@ -401,10 +401,13 @@ check(Prestige.wave_plan == nil and PRESTIGE_WAVE_POINTS == nil and PRESTIGE_WAV
 do
   check(Prestige.drop_count('regular_enemy') == 1 and Prestige.drop_count('special_enemy') == 5 and Prestige.drop_count('boss') == 40, 'drops by class')
   check(Prestige.drop_count('enemy_critter') == 0 and Prestige.drop_count(nil) == 0, 'critters drop nothing')
-  local swarmer = 12.6
+  -- a level-1 swarmer, as core_particle.lua measures it: the Zergling's 35
+  local swarmer = REGULAR_ENEMY_HP * enemy_type_to_stats.swarmer.hp
+  check(math.abs(swarmer - 35) < 1e-9, 'a level-1 swarmer has 35 hp: ' .. swarmer)
   check(Prestige.drop_count('regular_enemy', swarmer, swarmer) == 1, 'a swarmer drops one')
   local tank = 280 * 0.4 * PRESTIGE_SPECIAL_HP
-  check(Prestige.drop_count('special_enemy', tank, swarmer) == 6, 'a tank drops 1.25 per swarmer of hp: ' .. Prestige.drop_count('special_enemy', tank, swarmer))
+  check(Prestige.drop_count('special_enemy', tank, swarmer) == 5, 'a tank (56 hp) drops its class\'s five: ' .. Prestige.drop_count('special_enemy', tank, swarmer))
+  check(Prestige.drop_count('special_enemy', 280, swarmer) == 10, 'a bigger one drops 1.25 per swarmer of hp')
   check(Prestige.drop_count('special_enemy', 20, swarmer) == 5, 'never fewer than its class')
   check(Prestige.drop_count('boss', 1e6, swarmer) == 40, 'a boss drops its class')
   local v = Prestige.drop_values(27)
@@ -427,19 +430,36 @@ do
   check(math.abs(Prestige.pickup_pitch(10, 20) - 1.35) < 1e-9 and Prestige.pickup_pitch(5, nil) == 0.9, 'halfway between, and low with no quota')
 end
 
--- threat: +1 every 45 seconds of fighting, and what it lets be alive
+-- each wave a little bigger than the one before: PRESTIGE_WAVE_GROWTH
 do
-  check(PRESTIGE_THREAT_SECONDS == 45 and Prestige.threat(0) == 1 and Prestige.threat(45) == 2 and Prestige.threat(90) == 3 and Prestige.threat(-5) == 1 and Prestige.threat(nil) == 1, 'threat climbs by one every 45 seconds')
-  check(Prestige.threat_share(1) == 0 and Prestige.threat_share(PRESTIGE_THREAT_FULL) == 1 and Prestige.threat_share(99) == 1 and Prestige.threat_share(3) == 0.5, 'the meter fills at ' .. PRESTIGE_THREAT_FULL)
-  check(Prestige.swarm_cap(15, 1) == 12, 'level 1 starts with 12 swarmers alive')
-  check(Prestige.swarm_cap(15, 2) == 24 and Prestige.swarm_cap(15, 3) == 36, 'and has twice and three times that as threat climbs')
-  check(Prestige.swarm_cap(1, 1) == PRESTIGE_SWARM_MIN and Prestige.swarm_cap(15, 100) == PRESTIGE_MAX_ALIVE, 'never fewer than the floor, never more than the overall cap')
-  check(Prestige.slot_cap(1, 1) == 1 and Prestige.slot_cap(2, 1) == 2, 'other slots start at their setpoint')
-  check(Prestige.slot_cap(1, 2) == 1 and Prestige.slot_cap(1, 3) == 2 and Prestige.slot_cap(2, 2) == 3 and Prestige.slot_cap(2, 5) == 6, 'and grow at half the rate')
-  check(Prestige.slot_cap(3, 1000) == PRESTIGE_MAX_ALIVE, 'within the overall cap')
-  for _, level in ipairs{1, 2, 3, 4, 5, 7, 8, 9, 10} do
+  check(PRESTIGE_WAVE_GROWTH == 1.15 and PRESTIGE_WAVE_HP_GROWTH == 1, 'waves grow by 1.15 in numbers, not in hp')
+  check(Prestige.wave_scale(1, 1) == 1 and math.abs(Prestige.wave_scale(1, 2) - 1.15) < 1e-9 and math.abs(Prestige.wave_scale(1, 3) - 1.15^2) < 1e-9, 'wave scale 1, 1.15, 1.3225')
+  check(Prestige.wave_scale(1, 99) == Prestige.wave_scale(1, Prestige.level_waves(1)) and Prestige.wave_scale(1, 0) == 1 and Prestige.wave_scale(1, nil) == 1, 'clamped to the level\'s waves')
+  check(Prestige.wave_scale(6, 1) == 1 and Prestige.wave_scale(11, 3) == 1 and Prestige.wave_scale(30, 3) == 1, '1 on a boss level and in the debug arena')
+  local function caps(level)
     local sp = LEVEL_SPAWN_POOLS[level].spawn_director.setpoints
-    check(Prestige.swarm_cap(sp.swarmer, 2) > Prestige.swarm_cap(sp.swarmer, 1), 'level ' .. level .. ' sends more as threat climbs')
+    local out = {}
+    for wave = 1, Prestige.level_waves(level) do
+      local s = Prestige.wave_scale(level, wave)
+      out[wave] = {swarm = Prestige.swarm_cap(sp.swarmer, s), tank = Prestige.slot_cap(sp.tank or 0, s), small = Prestige.slot_cap(sp.small_archer or 0, s)}
+    end
+    return out
+  end
+  local c1 = caps(1)
+  check(c1[1].swarm == 5 and c1[2].swarm == 6 and c1[3].swarm == 7, 'level 1: 5, 6 and 7 swarmers alive')
+  check(c1[1].tank == 1 and c1[2].tank == 1 and c1[3].tank == 1 and c1[3].small == 0, 'level 1: one tank every wave, no small archers')
+  local c2 = caps(2)
+  check(c2[1].swarm == 5 and c2[2].swarm == 6 and c2[3].swarm == 7, 'level 2: 5, 6 and 7 swarmers alive')
+  check(c2[1].tank == 2 and c2[3].tank == 2 and c2[1].small == 1 and c2[3].small == 1, 'level 2: two tanks and a small archer every wave')
+  local c10 = caps(10)
+  check(c10[1].swarm == 9 and c10[2].swarm == 10 and c10[3].swarm == 11, 'level 10: 9, 10 and 11 swarmers alive')
+  check(c10[1].small == 3 and c10[3].small == 3, 'its three small archers stay three')
+  check(Prestige.slot_cap(4, 1.15) == 4 and Prestige.slot_cap(4, 1.15^2) == 5 and Prestige.slot_cap(1, 1) == 1 and Prestige.slot_cap(2, 1.15) == 2, 'a slot grows only when the scaled setpoint reaches the next one')
+  check(Prestige.slot_cap(20, 1.25) == 25, 'whole numbers count exactly')
+  check(Prestige.swarm_cap(1, 1) == PRESTIGE_SWARM_MIN and PRESTIGE_SWARM_MIN == 3 and Prestige.swarm_cap(15, 100) == PRESTIGE_MAX_ALIVE and Prestige.slot_cap(3, 1000) == PRESTIGE_MAX_ALIVE, 'never fewer than the floor, never more than the overall cap')
+  for _, level in ipairs{1, 2, 3, 4, 7, 8, 9, 10} do
+    local sp = LEVEL_SPAWN_POOLS[level].spawn_director.setpoints
+    check(Prestige.swarm_cap(sp.swarmer, Prestige.wave_scale(level, 3)) > Prestige.swarm_cap(sp.swarmer, Prestige.wave_scale(level, 1)), 'level ' .. level .. ' sends more on its last wave than its first')
   end
 end
 
