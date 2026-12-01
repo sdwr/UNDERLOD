@@ -38,6 +38,8 @@ fns['init_enemy'] = function(self)
     x = math.clamp(self.x, margin, gw - margin),
     y = math.clamp(self.y, margin, gh - margin),
   }
+  -- one that came up on the stage (EmergeMarker) parks where it rose
+  if self.emerged then self.park_point = {x = self.x, y = self.y} end
   self.acquire_target_seek_to_range = function(self)
     self.target_location = self.park_point
     return true

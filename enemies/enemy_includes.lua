@@ -48,11 +48,13 @@ require 'enemies/regular/pulse_walker'
 require 'enemies/regular/drone_carrier'
 require 'enemies/regular/linker'
 require 'enemies/regular/dart'
+require 'enemies/regular/sprayer'
 
 require 'enemies/miniboss/bigstomper'
 require 'enemies/miniboss/variant'
 require 'enemies/miniboss/great_mortar'
 require 'enemies/miniboss/great_pulse_walker'
+require 'enemies/miniboss/great_sprayer'
 
 require 'enemies/static/dragonegg'
 

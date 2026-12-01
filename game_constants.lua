@@ -653,6 +653,8 @@ enemy_movement_types = {
   ['burst'] = MOVEMENT_TYPE_SEEK_TO_RANGE,
   ['selfburst'] = MOVEMENT_TYPE_SEEK_TO_RANGE,
   ['arcspread'] = MOVEMENT_TYPE_SEEK_TO_RANGE,
+  -- drifts near the party: it needs to face or reach nothing
+  ['sprayer'] = MOVEMENT_TYPE_NONE,
   ['aim_spread'] = MOVEMENT_TYPE_SEEK_TO_RANGE,
   ['plasma'] = MOVEMENT_TYPE_SEEK_TO_RANGE,
   ['laser'] = MOVEMENT_TYPE_SEEK_TO_RANGE,

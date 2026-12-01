@@ -345,7 +345,7 @@ end
 function TreeView:node_effect(node)
   local text = node.text or ''
   -- a filler bead says what the beads of its kind held come to, once any is
-  if node.filler and Prestige.run then
+  if node.filler then
     local total = Prestige.filler_total(node.filler)
     if total > 0 then text = 'Total: +' .. math.floor(total*100 + 0.5) .. '% ' .. PRESTIGE_FILLER_WORDS[node.filler] end
   end

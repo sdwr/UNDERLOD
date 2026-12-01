@@ -1,16 +1,16 @@
 -- Prestige: the level list, the tree, and the waves of a level.
 -- The game is a list of levels, each opened by clearing the one before. A
--- run is one level. It starts on the level list's tree panel
--- (level_list_screen.lua) with a fresh tree (the free Archer and nothing
--- else) and the level's points, every node a point; what is bought is what
--- the level is played with. Then the level:
+-- run is one level. It starts on the level list (level_list_screen.lua),
+-- where the save's tree is bought with points earned as XP (cores picked
+-- up, kills of minibosses and bosses, clears), every node a point; what is
+-- held is what the level is played with. Then the level:
 -- PRESTIGE_LEVEL_WAVES waves in one arena, one after another with no stop
 -- (a boss level is one wave, the boss fight). Killed enemies drop cores; a
 -- wave ends when the party has picked up its quota of them, with a blast
 -- that wipes the field and brings the party back to full. Each wave has a
 -- few more enemies alive at once than the one before. Dying ends the run;
--- clearing the last wave clears the level and opens the next. Only which
--- levels are cleared is kept between runs.
+-- clearing the last wave clears the level and opens the next. Kept between
+-- runs: which levels are cleared, the XP and the tree.
 
 Prestige = {}
 
@@ -48,17 +48,56 @@ PRESTIGE_LEVEL_WAVES = 3
 -- miniboss alone; with no escort, PRESTIGE_MINIBOSS_ESCORT.
 PRESTIGE_MINIBOSS_ESCORT = {swarmer = 3}
 PRESTIGE_MINIBOSS_WAVES = {
-  [5] = {wave = 3, type = 'great_mortar', name = 'Great Mortar'},
-  [15] = {wave = 3, type = 'great_pulse_walker', name = 'Great Pulse Walker'},
+  [5] = {wave = 3, type = 'great_mortar', name = 'Great Mortar', xp_cores = 70},
+  [15] = {wave = 3, type = 'great_sprayer', name = 'Great Sprayer', xp_cores = 100},
 }
 -- levels with a number of waves of their own, e.g. {[4] = 5}
 PRESTIGE_LEVEL_WAVES_BY_LEVEL = {}
--- Points a run starts with, all spent on the tree before the level, by
--- place: half as many again as before the tree had beads between its
--- notables (floor(1.5 x) of 2, 2, 3, 3 ... 10, 10, 11), a boss the same as
--- the level before it (Stompy) or one more (the Dragon). The tree has 47
--- nodes to buy, so even level 20 leaves most of them.
-PRESTIGE_LEVEL_POINTS = {3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 9, 10, 10, 12, 12, 13, 13, 15, 15, 16}
+-- Points: one tree for the whole save (state.prestige.tree), bought with
+-- points earned slowly as XP. Each point is one XP bar; bar n costs
+-- PRESTIGE_XP_BAR.first + PRESTIGE_XP_BAR.step x (n - 1): 40, 110, 180,
+-- 250 ... (so n points need 40n + 35n(n - 1) XP in all: 1 point 40, 3
+-- points 330, 5 points 900, 8 points 2280, 10 points 3550, 16 points 9040).
+-- XP comes from:
+--   cores: every core picked up during a level, its value times the level's
+--     XP multiplier, at once, win or lose (Prestige.core_collected). Cores
+--     still on the floor when a wave's blast goes out pay nothing.
+--   a miniboss or a boss: it drops no cores, so its kill pays its worth: a
+--     miniboss its entry's xp_cores (the Great Mortar 70, the Great Sprayer
+--     100); a boss PRESTIGE_XP_BOSS cores, a whole level's worth (a boss
+--     level is the whole level).
+--   clearing a level: PRESTIGE_XP_CLEAR cores' worth every time, and
+--     PRESTIGE_XP_FIRST_CLEAR more the first time.
+-- All of it times the level's multiplier: PRESTIGE_XP_MULT.first on level
+-- 1, PRESTIGE_XP_MULT.per_place more for each place after (1.0 to 2.14).
+-- The debug arena pays nothing.
+--
+-- The pace (worked out in tests/prestige_tree.lua, which prints the table).
+-- A three-wave level is its quotas (Prestige.level_cores): 20 + 28 + 36 =
+-- 84 cores; levels 5 and 15 are their first two quotas (48) and the
+-- miniboss's 70 or 100 (118, 148); a boss level is the boss's 84. A clean
+-- clear of level L pays (cores + 10 + 20) x mult(L): 114 on level 1, 237
+-- on level 19. Against the old fresh-tree points (3, 3, 4, 4, 6 ... 15, 16):
+--   a player who clears every level on the first try comes to level 2 with
+--     1.7 points, level 5 with 3.7, level 10 with 6.1, level 20 with 9.9
+--     (about half the old table early on, two thirds of it late);
+--   one who needs three tries a level (two lost tries picking up half the
+--     level's cores each, nothing from a lost boss fight) comes with 2.3,
+--     4.9, 7.9 and 12.7 (about the old table early on, four fifths of it
+--     late).
+-- The two cannot both be met exactly: three tries pay at most twice a
+-- clean clear's cores, and with bars that rise twice the XP buys less than
+-- twice the points; these numbers split the difference.
+-- Level 1 is played with no points at all on a fresh save; a lost try that
+-- picked up 40 cores (wave 1's 20 and most of wave 2's 28) fills the first
+-- bar, so the second try has a point. Cores still on the floor when a
+-- wave's blast goes out are lost: the last few kills' cores, unless the
+-- party walks over them first (a few cores a wave).
+PRESTIGE_XP_MULT = {first = 1, per_place = 0.06}
+PRESTIGE_XP_CLEAR = 10
+PRESTIGE_XP_FIRST_CLEAR = 20
+PRESTIGE_XP_BOSS = 84
+PRESTIGE_XP_BAR = {first = 40, step = 70}
 -- What every node costs, in points. The Archer is free.
 PRESTIGE_NODE_PRICE = 1
 -- Enemy hp, times what the authored curve (SCALED_ENEMY_HP) gives: this on a
@@ -69,7 +108,7 @@ PRESTIGE_WAVE_HP = 1
 PRESTIGE_WAVE_HP_GROWTH = 1
 PRESTIGE_BOSS_LEVEL_HP = 1.5
 -- Enemy damage, times the authored curve.
-PRESTIGE_ENEMY_DAMAGE = 1
+PRESTIGE_ENEMY_DAMAGE = 1.3
 -- Cores the party must pick up to end a wave: this many on the first wave,
 -- this many more on each wave after.
 PRESTIGE_WAVE_QUOTA = 20
@@ -86,13 +125,29 @@ PRESTIGE_MAX_DROP_OBJECTS = 8
 -- collected once it is this close to the troop.
 PRESTIGE_PICKUP_RADIUS = 26
 PRESTIGE_PICKUP_COLLECT_DISTANCE = 4
--- The pickup sound's pitch: from the first with none of the wave's quota
--- collected to the second as the quota is met.
-PRESTIGE_PICKUP_PITCH = {from = 0.9, to = 1.8}
+-- The pickup sound tells how near the wave's quota is. Its pitch goes from
+-- the first with none of the quota collected to the second as it is met
+-- (0.7 to 2.4: nearly two octaves), it gets louder (volume), and a second,
+-- thinner copy an octave up fades in over it (bright: its volume), so the
+-- last few cores ring.
+PRESTIGE_PICKUP_PITCH = {from = 0.7, to = 2.4}
+PRESTIGE_PICKUP_VOLUME = {from = 0.14, to = 0.26}
+PRESTIGE_PICKUP_BRIGHT = {from = 0, to = 0.16, pitch = 2}
 -- Each wave of a level has this many times the enemies alive at once of the
 -- wave before (Prestige.wave_scale). The number alive stays the same while
 -- a wave is fought.
 PRESTIGE_WAVE_GROWTH = 1.15
+-- Later levels have more alive at once: every count of enemies alive (the
+-- loose swarm, the director's slots, the crossing and chasing packs) is
+-- multiplied by 1 on levels 1 to `from` (the first introductions stay as
+-- they were tuned), then `step` more a level: x1.2 on level 9, x1.5 on 15,
+-- x1.7 on 19 (Prestige.level_alive). It is part of the wave's scale
+-- (Prestige.wave_scale), so a slot gains a body only when its scaled
+-- setpoint reaches the next whole one. Not on a miniboss wave's escort (its
+-- numbers are the numbers alive), boss levels or the debug arena; and
+-- PRESTIGE_MAX_ALIVE still caps it all. Quotas stay as they are: more alive
+-- makes the cores come faster, not more of them.
+PRESTIGE_LEVEL_ALIVE = {from = 5, step = 0.05}
 -- Swarmers alive at once: the level's authored swarm (its spawn_director
 -- setpoint) times base times the wave's scale, never fewer than
 -- PRESTIGE_SWARM_MIN.
@@ -270,7 +325,7 @@ Prestige.FREE_NODE = 'archer'
 --   Control (down):  staying alive against the swarm
 -- The tree is a web, not four lines. A bead is the first step each way
 -- out of the middle, then that branch's first notable (Focus, Splash,
--- Bloodlust, Frost): level 1's three points are a bead, a notable and one
+-- Bloodlust, Frost): the first three points are a bead, a notable and one
 -- more step. From there the notables are scattered at different distances,
 -- with one to three filler beads (+5% damage or +5% move speed:
 -- PRESTIGE_FILLER) on every path between two of them:
@@ -291,7 +346,7 @@ Prestige.FREE_NODE = 'archer'
 -- without it. Mend sits beside Frost, and also reaches the diagonal towards
 -- Curse. Damage beads are on the Focus and Spread side, move speed on the
 -- Frenzy and Control side: fifteen of each. 47 nodes to buy (17 notables,
--- 30 beads); the most points a level gives is 16.
+-- 30 beads); the three-tries pace has about 13 points by level 20.
 --
 -- A node (Prestige.TREE, below):
 --   id; x, y   in the tree's own units, y down (the Archer at 0, 0)
@@ -531,17 +586,25 @@ function Prestige.unit_def(key)
 end
 
 -- ---------------------------------------------------------------- saved state
--- What is kept between runs: which levels are cleared. It lives in the global
--- `state` table, so system.save_state() keeps it. (A save from before the
--- level list kept cores, a tree and zones there: that is dropped.)
+-- What is kept between runs (state.prestige, saved by system.save_state()):
+-- which levels are cleared, the last level played, the XP earned (xp) and
+-- the tree (tree: the held node ids). (A save from before the level list
+-- kept cores, a tree and zones there: that is dropped.)
+local checked_progress
 function Prestige.progress()
   state = state or {}
   local p = state.prestige
   if type(p) ~= 'table' or type(p.cleared) ~= 'table' then
-    p = {cleared = {}, layout = PRESTIGE_SAVE_LAYOUT}
+    p = {cleared = {}, layout = PRESTIGE_SAVE_LAYOUT, xp = 0, tree = {[Prestige.FREE_NODE] = true}}
     state.prestige = p
   end
   if p.layout ~= PRESTIGE_SAVE_LAYOUT then Prestige.migrate(p) end
+  -- a save from before the tree was the save's (no xp): see migrate_xp
+  if type(p.xp) ~= 'number' then Prestige.migrate_xp(p) end
+  if p ~= checked_progress then
+    checked_progress = p
+    Prestige.tidy_tree(p)
+  end
   return p
 end
 
@@ -564,41 +627,18 @@ function Prestige.migrate(p)
   p.layout = PRESTIGE_SAVE_LAYOUT
 end
 
-function Prestige.save()
-  if system and system.save_state then system.save_state() end
-end
-
--- Wipes the level list's progress and any run in play. Settings, stats and
--- achievements are left alone.
-function Prestige.reset()
-  state = state or {}
-  state.prestige = nil
-  Prestige.run = nil
-  Prestige.last_result = nil
-  Prestige.progress()
-  Prestige.save()
-end
-
--- ---------------------------------------------------------------- the run
--- The points a run on this level starts with (PRESTIGE_LEVEL_POINTS by its
--- place; a level not in the grid, the first level's)
-function Prestige.level_points(level)
-  local i = Prestige.level_index(level)
-  return PRESTIGE_LEVEL_POINTS[i or 1] or PRESTIGE_LEVEL_POINTS[1]
-end
-
--- The run in play: its level, the wave it is on, the points left, the tree
--- bought, and whether the level has been started (left the tree). Plain
--- data, saved with the run (run.prestige_run).
-function Prestige.new_run(level)
-  Prestige.run = {level = level, wave = 1, points = Prestige.level_points(level), tree = {[Prestige.FREE_NODE] = true}, started = false, layout = PRESTIGE_SAVE_LAYOUT}
-  return Prestige.run
-end
-
--- Whether a saved run's level number means the same level now: a run saved
--- under the ten-level layout does not, and is not continued.
-function Prestige.run_current(r)
-  return type(r) == 'table' and r.layout == PRESTIGE_SAVE_LAYOUT
+-- A save from before XP (each level had its own points and a fresh tree):
+-- its cleared levels stay cleared, and it is given the XP of a clean clear
+-- of each of them (cores, clear and first-clear bonus: what a player who
+-- cleared them at the first try would have now), so it does not come back
+-- to open levels with nothing. Its tree starts as the Archer alone.
+function Prestige.migrate_xp(p)
+  local xp = 0
+  for _, level in ipairs(PRESTIGE_LEVELS) do
+    if p.cleared[level] == true then xp = xp + Prestige.clean_clear_xp(level) end
+  end
+  p.xp = xp
+  p.tree = {[Prestige.FREE_NODE] = true}
 end
 
 -- The held nodes of a tree that the middle reaches through held nodes.
@@ -624,63 +664,197 @@ local function reached_from_middle(tree, without)
   return reached
 end
 
+-- Puts a saved tree right: the Archer held; a node the tree no longer has,
+-- or one cut off from the middle, dropped (its point is free again, as
+-- points are what the XP earned less what is held).
+function Prestige.tidy_tree(p)
+  if type(p.tree) ~= 'table' then p.tree = {} end
+  local tree = p.tree
+  for id, held in pairs(tree) do
+    if not Prestige.NODE[id] or held ~= true then tree[id] = nil end
+  end
+  tree[Prestige.FREE_NODE] = true
+  local reached = reached_from_middle(tree)
+  for _, node in ipairs(Prestige.NODES) do
+    if tree[node.id] and not reached[node.id] then tree[node.id] = nil end
+  end
+end
+
+function Prestige.save()
+  if system and system.save_state then system.save_state() end
+end
+
+-- Wipes the level list's progress, the XP, the tree and any run in play.
+-- Settings, stats and achievements are left alone.
+function Prestige.reset()
+  state = state or {}
+  state.prestige = nil
+  Prestige.run = nil
+  Prestige.last_result = nil
+  Prestige.progress()
+  Prestige.save()
+end
+
+-- ---------------------------------------------------------------- XP and points
+-- a level's XP multiplier, by its place (a level not in the grid: place 1's)
+function Prestige.xp_mult(level)
+  local i = Prestige.level_index(level) or 1
+  return PRESTIGE_XP_MULT.first + PRESTIGE_XP_MULT.per_place * (i - 1)
+end
+
+-- what bar n (the n-th point) costs in XP
+function Prestige.bar_cost(n)
+  return PRESTIGE_XP_BAR.first + PRESTIGE_XP_BAR.step * (n - 1)
+end
+
+-- What an amount of XP comes to: the points (bars filled), the XP into the
+-- bar being filled, and that bar's cost.
+function Prestige.bars(xp)
+  xp = math.max(0, xp or 0)
+  local n, cost = 0, Prestige.bar_cost(1)
+  while xp >= cost - 1e-9 do
+    xp = xp - cost
+    n = n + 1
+    cost = Prestige.bar_cost(n + 1)
+  end
+  return n, math.max(0, xp), cost
+end
+
+function Prestige.xp() return Prestige.progress().xp end
+function Prestige.points_earned() return (Prestige.bars(Prestige.xp())) end
+function Prestige.points_spent()
+  local n = 0
+  for _, node in ipairs(Prestige.NODES) do
+    if Prestige.has(node.id) then n = n + node.cost end
+  end
+  return n
+end
+-- the points free to spend: earned less held (never below 0)
+function Prestige.points() return math.max(0, Prestige.points_earned() - Prestige.points_spent()) end
+
+-- Adds XP to the save, in memory only (it is written to disk where the game
+-- saves anyway: Prestige.save at a wave's end, the level's end, a death,
+-- leaving a level, a change on the level list). kind is what it is for the
+-- run's tally: 'cores', 'kill', 'clear' or 'first'. Returns the points it
+-- brought (bars filled).
+function Prestige.add_xp(amount, kind)
+  if not amount or amount <= 0 then return 0 end
+  local p = Prestige.progress()
+  local before = Prestige.bars(p.xp)
+  p.xp = p.xp + amount
+  local gained = Prestige.bars(p.xp) - before
+  local r = Prestige.run
+  if r and kind then
+    r.tally = r.tally or {cores = 0, kill = 0, clear = 0, first = 0, points = 0}
+    r.tally[kind] = (r.tally[kind] or 0) + amount
+    r.tally.points = (r.tally.points or 0) + gained
+  end
+  return gained
+end
+
+-- A core picked up in the run's level: its value times the level's
+-- multiplier. Nothing in the debug arena or with no run. Returns the points
+-- it brought. (No save here: a core is picked up many times a second.)
+function Prestige.core_collected(value)
+  local r = Prestige.run
+  if not r or not r.level or Prestige.is_debug(r.level) then return 0 end
+  return Prestige.add_xp((value or 1) * Prestige.xp_mult(r.level), 'cores')
+end
+
+-- The cores a level's miniboss is worth, by the big-enemy rule (its hp
+-- against a swarmer's on the level); 0 with no miniboss or no numbers.
+function Prestige.miniboss_cores(level)
+  local m = PRESTIGE_MINIBOSS_WAVES[level]
+  -- an entry's own xp_cores first: the Great Mortar's 70 and the Great
+  -- Sprayer's 100 were what the rule below gave before their hp was cut,
+  -- and the cut was not meant to cut their XP
+  if m and m.xp_cores then return m.xp_cores end
+  local stats = m and enemy_type_to_stats and enemy_type_to_stats[m.type]
+  local swarmer = enemy_type_to_stats and enemy_type_to_stats.swarmer
+  if not stats or not swarmer or type(SCALED_ENEMY_HP) ~= 'function' or not MINIBOSS_HP then return 0 end
+  local fn = Prestige.authored_hp_fn or SCALED_ENEMY_HP
+  local hp = fn(level, MINIBOSS_HP) * (stats.hp or 1) * Prestige.hp_mult(level, m.wave)
+  local swarmer_hp = fn(level, REGULAR_ENEMY_HP) * (swarmer.hp or 1) * Prestige.hp_mult(level, m.wave)
+  return Prestige.drop_count('miniboss', hp, swarmer_hp)
+end
+
+-- The cores a level pays when every core is picked up: its quotas, and the
+-- miniboss's or the boss's worth.
+function Prestige.level_cores(level)
+  if Prestige.is_boss(level) then return PRESTIGE_XP_BOSS end
+  local n = 0
+  for wave = 1, Prestige.level_waves(level) do
+    if Prestige.miniboss(level, wave) then n = n + Prestige.miniboss_cores(level)
+    else n = n + (Prestige.wave_quota(level, wave) or 0) end
+  end
+  return n
+end
+
+-- XP of a level's clear bonus, its first-clear bonus, and a clean clear
+-- (every core, the clear and the first-clear bonus)
+function Prestige.clear_xp(level) return PRESTIGE_XP_CLEAR * Prestige.xp_mult(level) end
+function Prestige.first_clear_xp(level) return PRESTIGE_XP_FIRST_CLEAR * Prestige.xp_mult(level) end
+function Prestige.clean_clear_xp(level)
+  return (Prestige.level_cores(level) + PRESTIGE_XP_CLEAR + PRESTIGE_XP_FIRST_CLEAR) * Prestige.xp_mult(level)
+end
+
+-- ---------------------------------------------------------------- the run
+-- The run in play: its level, the wave it is on, whether the level has been
+-- started (left the level list), and what it has earned so far (tally).
+-- Plain data, saved with the run (run.prestige_run). The tree is the
+-- save's, not the run's.
+function Prestige.new_run(level)
+  Prestige.run = {level = level, wave = 1, started = false, layout = PRESTIGE_SAVE_LAYOUT}
+  return Prestige.run
+end
+
+-- Whether a saved run's level number means the same level now: a run saved
+-- under the ten-level layout does not, and is not continued.
+function Prestige.run_current(r)
+  return type(r) == 'table' and r.layout == PRESTIGE_SAVE_LAYOUT
+end
+
 -- Takes up a run's table (from run.txt) as the run in play, putting right
--- anything missing or unknown. A node the tree no longer has (a run saved
--- under an older tree: power, archer_a1, archer_l2 ...), or one cut off from
--- the middle without them, is dropped and its point handed back; such a
--- run goes back to the level list to spend them (started is cleared).
--- Returns it.
+-- anything missing. A run saved when each run had its own tree and points
+-- (r.tree, r.points) loses them (the tree is the save's now) and is no
+-- longer started, so it opens on the level list: its party was built from
+-- the tree it no longer has. Returns it.
 function Prestige.resume(r)
   if type(r) ~= 'table' then return Prestige.new_run(nil) end
   r.wave = math.max(1, math.floor(tonumber(r.wave) or 1))
-  r.points = math.max(0, math.floor(tonumber(r.points) or 0))
   r.started = r.started == true
   r.layout = PRESTIGE_SAVE_LAYOUT
-  if type(r.tree) ~= 'table' then r.tree = {} end
-  local back = 0
-  for id, held in pairs(r.tree) do
-    if id ~= Prestige.FREE_NODE and (not Prestige.NODE[id] or held ~= true) then
-      r.tree[id] = nil
-      if held == true then back = back + PRESTIGE_NODE_PRICE end
-    end
-  end
-  r.tree[Prestige.FREE_NODE] = true
-  local reached = reached_from_middle(r.tree)
-  for _, node in ipairs(Prestige.NODES) do
-    if r.tree[node.id] and not reached[node.id] then
-      r.tree[node.id] = nil
-      back = back + node.cost
-    end
-  end
-  if back > 0 then
-    r.points = r.points + back
+  if r.tree ~= nil or r.points ~= nil then
+    r.tree, r.points = nil, nil
     r.started = false
   end
+  if type(r.tally) ~= 'table' then r.tally = nil end
   Prestige.run = r
   return r
 end
 
 function Prestige.run_data() return Prestige.run or Prestige.new_run(nil) end
 
--- The run is over: its tree and points go with it.
+-- The run is over. (The tree and the XP are the save's: they stay.)
 function Prestige.end_run() Prestige.run = nil end
 
--- The tree is left and the level begins, always from its first wave (a run
--- continued from a save plays its level again with the same tree).
+-- The level begins, always from its first wave (a run continued from a save
+-- plays its level again), its tally from nothing.
 function Prestige.start_level()
   local r = Prestige.run_data()
   r.started = true
   r.wave = 1
+  r.tally = {cores = 0, kill = 0, clear = 0, first = 0, points = 0}
   -- the level list selects it next time (kept with the save state)
   if Prestige.level_index(r.level) then Prestige.progress().last_level = r.level end
   return r
 end
 
-function Prestige.points() return Prestige.run_data().points end
+-- the save's tree: the held node ids
+function Prestige.tree() return Prestige.progress().tree end
 function Prestige.has(id)
   if id == 'start' then return true end
-  local r = Prestige.run
-  return r ~= nil and r.tree[id] == true
+  return Prestige.progress().tree[id] == true
 end
 
 function Prestige.held_count()
@@ -758,23 +932,22 @@ end
 
 function Prestige.can_buy(id) return Prestige.blocked_reason(id) == nil end
 
--- Nothing is saved here: the tree is saved with the run.
+-- Nothing is saved here: the level list saves after a change.
 function Prestige.buy(id)
   if not Prestige.can_buy(id) then return false end
-  local r = Prestige.run_data()
-  r.points = r.points - Prestige.NODE[id].cost
-  r.tree[id] = true
+  Prestige.tree()[id] = true
   return true
 end
 
--- A held node can be handed back for its price unless it is the Archer in
--- the middle, or another held node would be cut off from the middle
--- without it (a held node with a second way in, round the web, can go).
+-- A held node can be handed back, its point free again, unless it is the
+-- Archer in the middle, or another held node would be cut off from the
+-- middle without it (a held node with a second way in, round the web, can
+-- go). Free: a respec costs nothing.
 function Prestige.kept(id) return id == Prestige.FREE_NODE end
 
 function Prestige.can_refund(id)
   if Prestige.kept(id) or not Prestige.NODE[id] or not Prestige.has(id) then return false end
-  local tree = Prestige.run_data().tree
+  local tree = Prestige.tree()
   local reached = reached_from_middle(tree, id)
   for _, node in ipairs(Prestige.NODES) do
     if node.id ~= id and tree[node.id] and not reached[node.id] then return false end
@@ -784,9 +957,7 @@ end
 
 function Prestige.refund(id)
   if not Prestige.can_refund(id) then return false end
-  local r = Prestige.run_data()
-  r.tree[id] = nil
-  r.points = r.points + Prestige.NODE[id].cost
+  Prestige.tree()[id] = nil
   return true
 end
 
@@ -1040,12 +1211,22 @@ function Prestige.wave_quota(level, wave)
   return PRESTIGE_WAVE_QUOTA + PRESTIGE_WAVE_QUOTA_STEP * (wave - 1)
 end
 
--- How many times wave 1's enemies alive at once a wave of a level has:
--- PRESTIGE_WAVE_GROWTH a wave. 1 on a boss level and in the debug arena.
+-- How many times its authored numbers alive at once a level has, by its
+-- place (PRESTIGE_LEVEL_ALIVE): 1 up to place `from`, then `step` more a
+-- place. 1 off the grid.
+function Prestige.level_alive(level)
+  local i = Prestige.level_index(level)
+  if not i then return 1 end
+  return 1 + PRESTIGE_LEVEL_ALIVE.step * math.max(0, i - PRESTIGE_LEVEL_ALIVE.from)
+end
+
+-- How many times its authored numbers alive at once a wave of a level has:
+-- the level's (Prestige.level_alive), and PRESTIGE_WAVE_GROWTH more a wave.
+-- 1 on a boss level and in the debug arena.
 function Prestige.wave_scale(level, wave)
   if Prestige.is_boss(level) or Prestige.is_debug(level) then return 1 end
   wave = math.max(1, math.min(Prestige.level_waves(level), wave or 1))
-  return PRESTIGE_WAVE_GROWTH ^ (wave - 1)
+  return Prestige.level_alive(level) * PRESTIGE_WAVE_GROWTH ^ (wave - 1)
 end
 
 -- how many swarmers may be alive: setpoint is the level's authored swarm,
@@ -1117,15 +1298,28 @@ function Prestige.pickup_reached(x, y, troop)
 end
 
 -- the pitch of a pickup with this much of the wave's quota collected
+function Prestige.pickup_share(collected, quota)
+  return (quota and quota > 0) and math.max(0, math.min(1, (collected or 0) / quota)) or 0
+end
 function Prestige.pickup_pitch(collected, quota)
-  local share = (quota and quota > 0) and math.max(0, math.min(1, (collected or 0) / quota)) or 0
+  local share = Prestige.pickup_share(collected, quota)
   return PRESTIGE_PICKUP_PITCH.from + (PRESTIGE_PICKUP_PITCH.to - PRESTIGE_PICKUP_PITCH.from) * share
 end
+-- its volume, and the volume of the bright copy over it (the bright copy
+-- comes in with the square of the share: quiet until the second half)
+function Prestige.pickup_volumes(collected, quota)
+  local share = Prestige.pickup_share(collected, quota)
+  local V, B = PRESTIGE_PICKUP_VOLUME, PRESTIGE_PICKUP_BRIGHT
+  return V.from + (V.to - V.from) * share, B.from + (B.to - B.from) * share * share
+end
 
--- A wave's quota is met. Before the level's last wave the run moves on to
--- the next wave (played in the same arena). The last wave clears the level
--- (and saves that) and ends the run. Returns {level, wave (the one cleared),
--- waves, level_done, debug}.
+-- A wave's quota is met (or its miniboss killed, or the boss). A miniboss
+-- wave pays its miniboss's cores and a boss level its boss's (their waves
+-- drop none). Before the level's last wave the run moves on to the next
+-- wave (played in the same arena). The last wave clears the level: the
+-- clear bonus, the first-clear bonus if it is the first, the clear saved,
+-- the run ended. The XP is saved at every wave's end. Returns {level, wave
+-- (the one cleared), waves, level_done, debug, points (gained)}.
 function Prestige.wave_cleared(run)
   local r = Prestige.run_data()
   local level = r.level or (run and run.level) or 1
@@ -1136,25 +1330,36 @@ function Prestige.wave_cleared(run)
     Prestige.end_run()
     return out
   end
+  local mult = Prestige.xp_mult(level)
+  if Prestige.is_boss(level) then
+    Prestige.add_xp(PRESTIGE_XP_BOSS * mult, 'kill')
+  elseif Prestige.miniboss(level, r.wave) then
+    Prestige.add_xp(Prestige.miniboss_cores(level) * mult, 'kill')
+  end
   if r.wave >= waves then
-    Prestige.progress().cleared[level] = true
+    local p = Prestige.progress()
+    Prestige.add_xp(Prestige.clear_xp(level), 'clear')
+    if not p.cleared[level] then Prestige.add_xp(Prestige.first_clear_xp(level), 'first') end
+    p.cleared[level] = true
     Prestige.save()
     out.level_done = true
-    Prestige.last_result = {level = level, wave = r.wave, waves = waves, cleared = true}
+    Prestige.last_result = {level = level, wave = r.wave, waves = waves, cleared = true, tally = r.tally}
     Prestige.end_run()
     return out
   end
   r.wave = r.wave + 1
+  Prestige.save()
   return out
 end
 
--- The party fell: the run is over, and its tree with it.
+-- The party fell: the run is over. What it earned stays (and is saved).
 function Prestige.run_lost(run)
   local r = Prestige.run
   local level = (r and r.level) or (run and run.level) or 1
   if not Prestige.is_debug(level) then
-    Prestige.last_result = {level = level, wave = (r and r.wave) or 1, waves = Prestige.level_waves(level), cleared = false}
+    Prestige.last_result = {level = level, wave = (r and r.wave) or 1, waves = Prestige.level_waves(level), cleared = false, tally = r and r.tally}
   end
+  Prestige.save()
   Prestige.end_run()
 end
 

@@ -77,14 +77,14 @@ check(near(swift.cast_time + swift.attack_cooldown, 0.5 / 1.15), 'attack speed s
 
 local zergling = make_unit{class = 'regular_enemy', type = 'swarmer', level = 1, faction = 'enemy'}
 check(near(zergling.max_hp, 35), 'a level-1 swarmer has 35 hp: ' .. zergling.max_hp)
-check(near(zergling.dmg, 5), 'deals 5 a hit: ' .. zergling.dmg)
+check(near(zergling.dmg, 5 * PRESTIGE_ENEMY_DAMAGE) and near(zergling.dmg, 6.5), 'deals 6.5 a hit (5 x 1.3): ' .. zergling.dmg)
 check(zergling.def == 0, 'has no armour: ' .. zergling.def)
 check(near(zergling.attack_cooldown, 0.497) and zergling.cast_time == 0, 'hits every 0.497 s')
 check(near(zergling.mvspd, 50) and near(zergling.mvspd, SWARMER_SPEED) and near(zergling.mvspd / archer.mvspd, 0.5), 'moves at 50 px/s, half the Archer: ' .. zergling.mvspd)
-check(near(archer:calculate_damage(zergling.dmg), 4), 'an Archer troop takes 4 of the 5 (armour 25)')
+check(near(archer:calculate_damage(zergling.dmg), 5.2), 'an Archer troop takes 5.2 of the 6.5 (armour 25)')
 check(near(zergling:calculate_damage(archer.dmg), 16.5), 'a swarmer takes the full 16.5')
 local tank = make_unit{class = 'special_enemy', type = 'tank', level = 1, faction = 'enemy'}
-check(tank.def == 25 and near(tank.max_hp, 280 * 0.4 * PRESTIGE_SPECIAL_HP), 'other enemies keep their armour and hp: ' .. tank.max_hp)
+check(tank.def == 25 and near(tank.max_hp, 280 * 0.55 * PRESTIGE_SPECIAL_HP), 'other enemies keep their armour; a tank has 77 hp: ' .. tank.max_hp)
 check(near(tank:calculate_damage(archer.dmg), 13.2), 'and take 13.2 of an arrow')
 check(Prestige.drop_count('special_enemy', tank.max_hp, SCALED_ENEMY_HP(1, REGULAR_ENEMY_HP) * enemy_type_to_stats.swarmer.hp) == 5, 'a tank drops five')
 local sword = make_unit{is_troop = true, character = 'sword', level = 1, faction = 'friendly'}
@@ -145,7 +145,7 @@ for _ = 1, 600 do
   z:update_contact_attack(dt)
 end
 local expected = 10 / 0.497
-check(math.abs(#taken - expected) <= 1 and taken[1] == 5, 'a held contact hits every 0.497 s: ' .. #taken .. ' hits in 10 s')
+check(math.abs(#taken - expected) <= 1 and near(taken[1], 6.5), 'a held contact hits every 0.497 s: ' .. #taken .. ' hits in 10 s')
 touching = false
 local n = #taken
 for _ = 1, 60 do z.attack_cooldown_timer = z.attack_cooldown_timer - dt; z:update_contact_attack(dt) end
@@ -163,6 +163,8 @@ check(#taken == n + 1, 'and hits as soon as it touches again')
 -- the base damage and speed read them (Bloodlust's move speed multiplies on
 -- top)
 do
+  state = {}
+  Prestige.progress().xp = 1e6
   local run = Prestige.new_run(20)
   for _, id in ipairs{'focus_b0', 'focus', 'focus_b1', 'frenzy_b0', 'bloodlust', 'frenzy_b1', 'point_blank'} do
     check(Prestige.buy(id), 'buys ' .. id)
@@ -223,6 +225,8 @@ do
   local plain_troop = troop()
   local tank = enemy(56, 25)
   check(arrows_to_kill(tank, plain_troop) == 5 and tank.focus_stacks == nil, 'without Focus a tank takes five arrows and is left unmarked')
+  state = {}
+  Prestige.progress().xp = 1e6
   local run = Prestige.new_run(1)
   check(Prestige.buy('focus_b0') and Prestige.buy('focus'), 'Focus bought')
   local focus_troop = troop()

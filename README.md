@@ -96,35 +96,78 @@ tick when cleared. Under its number an introduction level's tile says what
 it brings ("New: Laser", in violet, with a violet mark at the tile's top), a
 combination level's its waves ("3 waves"), and a boss level's its boss, with
 an ember edge. Under the grid are the selected level's details (what it is
-and sends, what it brings that is new or that it combines, its points and
-"Start level", or enter); on the right its prestige tree, drawn at up to
+and sends, what its XP is multiplied by and whether its first-clear bonus
+is still there, the points and the XP bar, and "Start level", or enter); on the right its prestige tree, drawn at up to
 `TREE_VIEW_MAX_SCALE` (1.5). The level selected when the list opens is the
 last one played if it is still open, otherwise the lowest open level not yet
-cleared. Selecting an open level gives it a fresh tree (the free Archer,
-three troops) and the level's points (`PRESTIGE_LEVEL_POINTS`, one number a
-place: the table under "Levels"). Selecting another level throws the tree
-away and starts a fresh
-one. Every node costs a point
-(`PRESTIGE_NODE_PRICE`; the Archer is free) and a held node can be handed back
-for it, unless another held node would be cut off from the middle without
-it. The whole tree is shown and nothing has to be bought first: the Archer
-in its middle is free, held from the start and never handed back, and a
-bead each way out of it can be bought straight away. Points left unspent are allowed and lost. No points are earned
-during a level.
+cleared.
+
+**The tree and XP.** There is one tree for the whole save
+(`state.prestige.tree`, beside `cleared`), the same whichever level is
+selected, and any number of its points can be spent on any level. Points
+come slowly, as XP (`state.prestige.xp`): each point is one XP bar, and
+each bar costs more than the one before (`PRESTIGE_XP_BAR`: 40, 110, 180,
+250 ...; n points need 40n + 35n(n - 1) XP: 3 points 330, 8 points 2280,
+16 points 9040). XP comes from every core picked up in a level, its value
+times the level's multiplier (`PRESTIGE_XP_MULT`: x1 on level 1, +0.06 a
+place, x2.14 on level 20), win or lose, the moment it is picked up; cores
+still on the floor when a wave's blast goes out pay nothing. A miniboss
+wave and a boss level drop no cores, so the kill pays what it would have
+dropped (the Great Mortar 70 cores, the second miniboss 100 by the
+big-enemy rule; a boss `PRESTIGE_XP_BOSS` = 84, a whole level). Clearing a
+level pays `PRESTIGE_XP_CLEAR` (10 cores' worth) every time and
+`PRESTIGE_XP_FIRST_CLEAR` (20) more the first time, both times the
+multiplier. The debug arena pays nothing. Points free to spend are the
+points earned less those held; nodes are bought and handed back freely on
+the level list (a respec costs nothing; a node others hang from is kept,
+and so is the Archer), never during a level. A fresh save has no XP and no
+points, so level 1 is first played with the Archer alone. The level list
+shows the points and a bar of the XP towards the next ("2 points", "140 /
+250 xp"); after a run its note says what the run earned ("+118 xp (84
+cores, 11 clear, 22 first clear), +1 point"). In a level a small "+1
+point" rises over the party when a core fills a bar; there is no XP bar
+in a level.
+
+The pace (`tests/prestige_tree.lua` prints it): a three-wave level is 20 +
+28 + 36 = 84 cores; a clean clear pays (84 + 10 + 20) x the multiplier,
+114 on level 1 and 244 on level 20. Points coming into each level, against
+the old fresh-tree points a level gave:
+
+| Into level | 2 | 3 | 5 | 8 | 10 | 12 | 15 | 18 | 20 |
+|---|---|---|---|---|---|---|---|---|---|
+| First try every time | 1.7 | 2.5 | 3.7 | 5.2 | 6.1 | 6.8 | 8.0 | 9.2 | 9.9 |
+| Three tries a level | 2.3 | 3.3 | 4.9 | 6.7 | 7.9 | 8.7 | 10.2 | 11.8 | 12.7 |
+| Old fresh tree | 3 | 4 | 6 | 7 | 9 | 10 | 12 | 15 | 16 |
+
+("Three tries": two lost tries each picking up half the level's cores, a
+lost boss fight paying nothing, then a clean clear.) Both targets cannot
+be met at once: three tries pay at most twice a clean clear's cores, and
+as bars rise twice the XP buys less than twice the points; the numbers
+split the difference: half the old table early and two thirds late at
+the first try every time, the old table early and four fifths of it late
+at three tries. A lost level-1 try that picked up 40 cores (wave 1's 20
+and most of wave 2's 28) fills the first bar, so the second try has a
+point.
 
 **A level** is three waves (`PRESTIGE_LEVEL_WAVES`; `PRESTIGE_LEVEL_WAVES_BY_LEVEL` gives a level its own number) played one after another in
 the same arena; a boss level is one wave, the boss fight. Killed enemies drop
 core particles (`PRESTIGE_CORE_DROPS` by class; a big enemy
 `PRESTIGE_BIG_ENEMY_CORES` per swarmer's worth of hp, folded into at most
 `PRESTIGE_MAX_DROP_OBJECTS` particles); a troop that walks within
-`PRESTIGE_PICKUP_RADIUS` pulls them in. A wave ends the moment the party has
-picked up its quota: `PRESTIGE_WAVE_QUOTA` (20) on wave 1 and
-`PRESTIGE_WAVE_QUOTA_STEP` (8) more each wave. The pickup sound rises in pitch
-as the quota fills (`PRESTIGE_PICKUP_PITCH`). Cores are only the objective:
-nothing is kept. Enemies keep coming until the quota is met; a level's
+`PRESTIGE_PICKUP_RADIUS` pulls them in, and each pays XP at once. A wave
+ends the moment the party has picked up its quota: `PRESTIGE_WAVE_QUOTA`
+(20) on wave 1 and `PRESTIGE_WAVE_QUOTA_STEP` (8) more each wave
+(`Prestige.wave_quota`). The pickup sound tells how near the quota is: its
+pitch goes from 0.7 to 2.4 as the quota fills (`PRESTIGE_PICKUP_PITCH`),
+its volume from 0.14 to 0.26 (`PRESTIGE_PICKUP_VOLUME`), and a bright copy
+an octave up fades in over it to 0.16 with the square of the share
+(`PRESTIGE_PICKUP_BRIGHT`), so the last few cores ring. Enemies keep
+coming, refilled up to the wave's caps, until the quota is met; a level's
 one-shot specials (used now only by the benched levels: the hive's
-spawner, the archer wall's pulsar) come once a wave at their `at` share of the quota. The levels are described under
-"Levels" below.
+spawner, the archer wall's pulsar) come once a wave at their `at` share of
+the quota. Swarmers walk in from off screen; every other enemy, the tank
+too, comes up on the stage under a telegraph (a tank or a special killed
+is replaced the same way). The levels are described under "Levels" below.
 
 **The blast.** When a wave's quota is met a ring goes out from the party
 (`WaveBlast`, `PRESTIGE_BLAST_SECONDS`): every enemy it passes dies and drops
@@ -137,7 +180,7 @@ party dies the run is over. There is no timer.
 
 **Miniboss waves.** A level may end with a miniboss in place of a core
 quota (`PRESTIGE_MINIBOSS_WAVES` in `prestige/prestige.lua`: level, wave,
-type, name; now levels 5 and 15, wave 3). On that wave
+type, name, xp_cores; now levels 5 and 15, wave 3). On that wave
 `Prestige.wave_quota` is nil and `Prestige.miniboss` gives the miniboss.
 As the wave starts (after the usual beat) the arena names it in the middle
 of the screen with a cue, and it comes up on the stage, not in from off
@@ -150,8 +193,8 @@ are the number alive as written, not grown by the wave's scale and with no
 floor, refilled as they die (`SpawnManager:init_spawn_pools`, `slot_cap`,
 `swarm_setpoint`). No packs, no other slots, no one-shot specials; `escort =
 {}` is the miniboss alone. No cores drop on a miniboss wave (`Spawn_Core_Drops` only drops on a
-wave with a quota): they would count for nothing, so they are left out
-rather than left as noise. The wave is won the moment the miniboss dies
+wave with a quota); the miniboss's kill pays its `xp_cores` (70 and 100)
+instead. The wave is won the moment the miniboss dies
 (`SpawnManager:quota_met` is its death): the usual blast, the party
 restored, the level cleared. Dying to it loses the run, as ever. The HUD's
 bar is then the miniboss's hp in red, its name at the left where the count
@@ -171,35 +214,51 @@ enemies' cue as a special enemy does; its hp is `MINIBOSS_HP` (400) by the
 level's scale times its type's `hp`, not halved as specials are.
 
 - **Great Mortar** (level 5; `great_mortar`): red with a gold outline,
-  drawn 1.45 times the mortar. 400 x 1.2 x 4.9 = 2352 hp (30% less than it
-  was made with), armour 25, 14 px/s
-  as the mortar. Every 5 s (the mortar: 6.5) two volleys at once, each at
-  its own random troop, of two to four shells (one to three), 0.9 s apart
-  (1.2), 34 px across (25), scattered up to 45 px (35); 22 a shell, 17.6
-  through a troop's armour, so a troop caught by a whole volley loses 35-70
-  of its 125.
-- **Great Pulse Walker** (level 15; `great_pulse_walker`): orange with a
-  white outline. 400 x 2 x 7 = 5600 hp (30% less than it was made with),
-  armour 25, 22.5 px/s. A pulse 85
-  px round it (the walker's 55) every 2.4 s (3.2) after a 0.8 s ring (0.6),
-  for 39 (the walker: 23.4), 31.2 through armour: four pulses down a troop.
+  drawn 1.45 times the mortar. 400 x 1.2 x 2.94 = 1411 hp, armour 25, 14
+  px/s as the mortar. Every 5 s (the mortar: 6.5) two volleys at once, each
+  at its own random troop, of two to four shells (one to three), 0.9 s
+  apart (1.2), 34 px across (25), scattered up to 45 px (35); 22 a shell,
+  17.6 through a troop's armour, so a troop caught by a whole volley loses
+  35-70 of its 125.
+- **Great Sprayer** (level 15; `great_sprayer`, in place of the Great
+  Pulse Walker, which stays in the code but in no level): orange with a
+  white outline, drawn 1.8 times the sprayer, and like it stationary where
+  it rose. 400 x 2 x 4.2 = 3360 hp, armour 25. Two streams: two shots every
+  0.35 s (5.7 a second, the sprayer's 2.9), each 12 x 6 (8 x 4), 65 px/s,
+  20.8 a hit (16.6 through armour). At 100 px it hits three spread troops
+  about 0.3 times a second, 5 hp a second; about 13 shots in the air, at
+  most 26.
 
 **Each wave a little bigger.** Each wave of a level has
 `PRESTIGE_WAVE_GROWTH` (1.15) times the enemies alive at once of the wave
-before (`Prestige.wave_scale`: 1, 1.15, 1.3225; 1 on a boss level). The
-number is set when the wave starts and does not change while it is fought.
+before, and later levels have more alive on every wave: times
+`PRESTIGE_LEVEL_ALIVE` (x1 on levels 1-5, the first introductions as they
+were tuned, then +5% a level: x1.05 on 6, x1.2 on 9, x1.5 on 15, x1.7 on
+19). Both are the wave's scale (`Prestige.wave_scale`: level x 1, 1.15,
+1.3225; 1 on a boss level), which the loose swarm, the director's slots and
+the packs (their caps and their sizes) all read; a miniboss wave's escort
+and a boss's summons are as written. The quotas do not change: more alive
+makes the cores come faster, not more of them. The number is set when the
+wave starts and does not change while it is fought. The busiest field is
+level 18's last wave, 62 alive (58 in packs), under `PRESTIGE_MAX_ALIVE`
+(70); no level reaches it. With more specials coming up on the stage, the
+spot for one keeps clear of the troops first when the spacing rule cannot
+also be met (`Emerge_Point`).
 Swarmers alive at once are the level's authored swarm (its `spawn_director`
 setpoint) times `PRESTIGE_SWARM_ALIVE.base` (0.33) times the wave's scale,
 rounded (5, 6 and 7 on level 2), never fewer than `PRESTIGE_SWARM_MIN` (3),
 arriving in clumps (`SWARMER_GROUP_MIX`) at most every
 `PRESTIGE_SWARM_SPAWN_GAP` seconds. The director's other slots (tanks, small
 archers, specials) may have `floor(setpoint * scale)` alive, so a slot only
-grows once its scaled setpoint reaches the next whole number. No more than
-`PRESTIGE_MAX_ALIVE` enemies are alive at once. Enemy hp does not grow from
-wave to wave; the quota does.
+grows once its scaled setpoint reaches the next whole number; one that comes
+up on the stage (every type but the swarmer, the tank too) counts as alive
+from its telegraph on, so a slot never sends a second while the first is
+rising. No more than `PRESTIGE_MAX_ALIVE` enemies are alive at once. Enemy
+hp does not grow from wave to wave; the quota does.
 
 **The HUD** at the top: the wave's core bar with "collected/quota" at its left
-end, and the line "level N wave W/3" under the bar. A boss level shows only the line.
+end, and the line "level N wave W/3" under the bar. A miniboss wave's bar is
+the miniboss's hp, with its name. A boss level shows only the line.
 
 Difficulty: enemy hp is the curve by level number (the table under
 "Levels") on a level's first wave
@@ -216,8 +275,8 @@ nothing by itself (it is three level-1 troops, `PRESTIGE_UNIT_TROOPS`). The
 tree is a web round it, with four sides, each for one kind of trouble, so
 that points go on the situation a level brings rather than on more of the
 same number. A filler bead is the first step each way out of the middle,
-then that side's first notable (Focus, Splash, Bloodlust, Frost): level 1's
-three points are a bead, a notable and one more step. From there the
+then that side's first notable (Focus, Splash, Bloodlust, Frost): the
+first three points are a bead, a notable and one more step. From there the
 notables are scattered at different distances, with one to three beads on
 every path between two of them:
 
@@ -274,7 +333,7 @@ written on a small grid in `Prestige.tree_nodes` and spread out by
 
 Why the branches: **Focus** is the answer to tanks, minibosses and bosses
 and is weak against the swarm by its nature: a level-1 swarmer still takes
-three arrows with Focus (16.5 + 17.3 < 35), a tank four instead of five, a
+three arrows with Focus (16.5 + 17.3 < 35), a tank five instead of six, a
 laser 13 instead of 15 (12 with Deep focus), and a boss takes 1.4 times the
 damage with both. Its marks show as small orange pips over the enemy's
 head. **Spread** is for the swarm: Splash turns a swarmer next to the one
@@ -319,21 +378,31 @@ stack now (`PRESTIGE_CONSTANTS`; it was 8%), and Point blank's top speed
 0.8 times it (`PRESTIGE_FIXED_DAMAGE`, following the first wave's hp), so
 Storm's chain is 8.
 
-A run saved under the old tree (the +20% gate in the middle, Power and
-Swift arms, the damage spine: ids such as `power`, `archer_a1`,
-`archer_l2`) loads with those nodes dropped and their points handed back,
-not started, so it opens on the level list to spend them
-(`Prestige.resume`).
+Saves: the save's state (`state.prestige`: cleared levels, the last
+level played, XP and tree) is written by `Prestige.save` where the game
+saves anyway: at every wave's end and the level's end
+(`Prestige.wave_cleared`), at a death (`Prestige.run_lost`), when a level
+is left by any way (`WorldManager:on_exit`, the pause menu's main menu
+button too), and after each change on the level list. A core's XP is added
+in memory only (it is picked up many times a second). Closing the window
+during a level loses the XP since the last wave's end. The run
+(`run.prestige_run`) keeps its level, wave, whether it was started, its
+tally and the layout it was saved under (see the end of "Levels" for saves
+from the ten-level layout). A selection on the level list is saved when the
+player picks a level or changes the tree. "Continue" on the main menu: a
+level not started comes back selected on the level list; a level started
+is played again from wave 1. Death and a cleared level clear the saved
+run. "Restart run" goes back to the level list with the same level
+selected. "Reset save (hold)" on the main menu wipes the levels cleared,
+the XP, the tree and any run.
 
-Saves: the run (`run.prestige_run`) keeps its level, wave, points, tree,
-whether the level was started, and the layout it was saved under (see the
-end of "Levels" for saves from the ten-level layout). A selection on the level list is saved when
-the player picks a level or changes the tree. "Continue" on the main menu: a
-level not started comes back selected on the level list with its tree; a
-level started is played again from wave 1 with the same tree (points spent
-stay spent). Death and a cleared level clear the saved run. "Restart run"
-goes back to the level list with the same level selected and a fresh tree.
-"Reset save (hold)" on the main menu wipes the levels cleared and any run.
+Old saves: a save from before XP keeps its cleared levels and is given the
+XP clean clears of them would have paid (cores, clear and first-clear
+bonus: `Prestige.migrate_xp`), with the Archer alone held; a saved run's
+own tree and points (when each run had its own) are dropped, and the run
+is not started, so it opens on the level list (`Prestige.resume`). A saved
+tree's unknown or cut-off nodes are dropped when it is read
+(`Prestige.tidy_tree`).
 
 - `prestige/prestige.lua`: the tree, the levels, quotas, drops, pickups,
   wave scaling and the difficulty curve, with every tuning constant at the
@@ -357,7 +426,8 @@ goes back to the level list with the same level selected and a fresh tree.
   `lua tests/wave_flow.lua`, `lua tests/level_design.lua`,
   `lua tests/archer_swarmer_stats.lua`, `lua tests/mortar_shell.lua`,
   `lua tests/stompy_pinball.lua`, `lua tests/dart_target.lua`,
-  `lua tests/spawner.lua` and `lua tests/enemy_archer_target.lua`.
+  `lua tests/spawner.lua`, `lua tests/enemy_archer_target.lua` and
+  `lua tests/small_archer_shoots.lua`.
 
 ### Levels
 
@@ -398,18 +468,13 @@ before (1 for Stompy, 3 for the Dragon), which only touches what a boss
 summons. Stompy is 1400 x 1.68 (`BOSS_HP_MULT_BY_TYPE`) x 1.5 (a boss
 level's one wave, `PRESTIGE_BOSS_LEVEL_HP`) = 3528 hp, as it was. The Dragon
 is 1400 x 1.25 (after Stompy) x 3.6 x 1.5 = 9450 (it was 7350 as the tenth
-level, with 6 points; it now comes after nine more levels and with 16).
+level; it now comes after nine more levels).
 
-**Points before a level** (`PRESTIGE_LEVEL_POINTS`, one number a place:
-half as many again as before the tree had beads between its notables,
-rounded down; the tree has 47 nodes to buy, so even level 20 leaves 31 of
-them):
-
-| Level | 1-2 | 3-4 | 5-6 | 7-8 | 9-11 | 12-13 | 14-15 | 16-17 | 18-19 | 20 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Points | 3 | 4 | 6 | 7 | 9 | 10 | 12 | 13 | 15 | 16 |
-
-Stompy gets what level 9 had, the Dragon one more than level 19.
+**Points before a level**: there are none by level any more; points are
+earned as XP and the tree is the save's (see "The tree and XP" above). The
+level notes below speak of the points a player who needs three tries a
+level has there (5 on level 5, 8 on level 10, 10 on level 15, 13 on level
+20), the pace the XP is tuned to.
 
 #### Introductions, 1-5
 
@@ -417,23 +482,23 @@ Stompy gets what level 9 had, the Dragon one more than level 19.
 one level that brings two things. Zerglings come as tight bunches of 8-12
 (9-14, 11-16 on later waves) every ~9 s, as long as the whole pack fits
 under the packs' cap of 18, 20 and 23 members, and track the party at 25
-px/s, half a loose swarmer's pace; one tank (56 hp, 12 px/s, bumps for 20)
-walks at it too. Nothing leaves, so no cores are lost. It teaches focus fire
+px/s, half a loose swarmer's pace; one tank (77 hp, six arrows, 12 px/s,
+bumps for 20) comes up on the stage and walks at it too. Nothing leaves, so no cores are lost. It teaches focus fire
 on a bunch (a Zergling is three arrows, the party fires six a second, so a
 pack of ten is about 5 s) while backing away from a slow mass at four times
-its speed, then walking over the cores. Wave 1 is about 17 kills, 610 hp, 6
-s of shooting; wave 3 about 31 kills, 11 s. Rewards Spread and
+its speed, then walking over the cores. Wave 1 is about 16.5 kills, 630 hp,
+6 s of shooting; wave 3 about 31 kills, 12 s. Rewards Spread and
 Bloodlust.
 
 **2: loose swarmers.** 5, 6 and 7 Zerglings at full speed from every side,
 and the tank from level 1. Chasers at half the Archer's speed (50 px/s
 against 100) teach kiting; the tank is the thing worth focusing (five cores
-for five arrows). Wave 1 is about 12 kills, 490 hp, 5 s; wave 3 about 24
+for six arrows). Wave 1 is about 12 kills, 540 hp, 5 s; wave 3 about 24
 kills, 10 s. Rewards Spread or Frenzy, and Focus for the tank.
 
 **3: the small archer.** The first enemy that hurts from a distance. Small
-archers (1, 2, 2; 56 hp, five arrows, five cores) post up just inside the
-edge they came in by, shoot the nearest troop every 3 s for 10 (8 through a
+archers (1, 2, 2; 56 hp, five arrows, five cores) come up on the stage at
+least 110 px from the party, post up where they rose, shoot the nearest troop every 3 s for 10 (8 through a
 troop's armour) from anywhere on the field, and step 30 px toward the middle
 between shots, down to 70 px from it. A thin loose swarm (4, 5, 5) presses
 meanwhile: kill the archer, which has the cores, or the swarm that is on
@@ -451,8 +516,8 @@ line locked for the last 1.5 s, fire down the whole line for 22 and do it
 again every ~4 s. Unlike the archer they never come to the party: their
 cores are the best on the level, and taking them means walking out, past
 the swarm (4, 5, 5) and around the tanks (1, 1, 2) of levels 1-2, while
-stepping off the line. Wave 1 is about 7.5 kills, 680 hp, 7 s; wave 3 about
-11 kills, 1200 hp, 12 s. Rewards Focus and Giant slayer (burst a laser
+stepping off the line. Wave 1 is about 7.5 kills, 720 hp, 7 s; wave 3 about
+11 kills, 1280 hp, 13 s. Rewards Focus and Giant slayer (burst a laser
 before its next beam) and Frost for the swarm.
 
 **5: the mortar.** Mortars (1, 1, 2; 235 hp, eighteen arrows, seven cores)
@@ -464,10 +529,10 @@ first thing that punishes standing still anywhere, and the combinations
 lean on it. Wave 1 is about 9 kills, 840 hp, 8 s; wave 2 about 14 kills, 12
 s. Wave 3 is a miniboss wave: the Great Mortar (below) comes with three
 loose swarmers and nothing else, and the level is cleared when it dies:
-2352 hp, 2940 effective, 30 s at 99 dps, 15 s at the 191 dps of all six
-points on the Focus side (its three beads, Focus, Deep focus and
-Precision: 1.4 x 1.15 x 1.2), about 19 s with a fifth of the arrows going
-to the swarmers (a guess). Its two volleys at once are the level's lesson at its
+1411 hp, 1764 effective, 18 s at 99 dps, 11 s at the 159 dps of five
+points on the Focus side (the three-tries pace on the third try: its
+three beads, Focus and Deep focus: 1.4 x 1.15), about 14 s with a fifth of
+the arrows going to the swarmers (a guess). Its two volleys at once are the level's lesson at its
 loudest: never stand still. Rewards Focus (fifteen arrows a mortar, fewer
 with Giant slayer, and the miniboss).
 
@@ -475,141 +540,160 @@ with Giant slayer, and the miniboss).
 
 **6: crossing packs, mortars and small archers (packs + 5 + 3).** No
 chasers. Crossing packs are a form of the swarmer and need no introduction:
-bunches of 8-11 (9-13, 11-15; at most 33, 37, 43 crossing; 42 hp, three
-arrows) enter every ~6 s and walk at 26 px/s at where the party stood, out
+bunches of 8-12 (10-13, 11-15; at most 34, 39, 45 crossing, x1.05 for the
+level; 42 hp, three arrows) enter every ~6 s and walk at 26 px/s at where the party stood, out
 the far side, cores and all. Mortars (1, 1, 2) shell the ground under the
-party, so holding the lane costs, and small archers (1, 1, 2; 67 hp) posted
-at the edges keep chipping, so the best cores are out across the lanes.
+party, so holding the lane costs, and small archers (1, 1, 2; 67 hp) that
+come up away from the party keep chipping, so the best cores are out across
+the lanes.
 Step out of a lane or mow the pack head-on; a pack that gets past is gone.
 It had two mortars from wave 1 before the archers came in; it has one now.
 Wave 1 is about 16 kills, 780 hp, 8 s; wave 3 about 25 kills, 14 s.
 Rewards Spread and Frenzy.
 
 **7: crossing packs that come back, lasers and a tank (packs + 4 + 1).**
-Intercept instead of dodge, at x1.4: bunches of 6-9 (7-10, 8-12; at most
-27, 31, 35) cross the middle every ~6 s and turn back at the far side until
-killed; each Zergling is 49 hp, three arrows. Lasers (1, 1, 2; 274 hp) come
+Intercept instead of dodge, at x1.4 hp and x1.1 alive: bunches of 7-10
+(8-11, 9-13; at most 29, 34, 39) cross the middle every ~6 s and turn back at the far side until
+killed; each Zergling is 49 hp, three arrows. Lasers (1, 2, 2; 274 hp) come
 up away from the party and stay, so a laser's line covers the packs' lanes
-wherever it rose. One tank (78 hp, six arrows) follows the party through
+wherever it rose. One tank (108 hp, nine arrows) follows the party through
 the lanes, so waiting in a gap is not free; it is also the cheapest cores
 on the field, so the quota fills no slower than before. Cut a pack's path
 while stepping off the line, and walk to the laser in a gap. Wave 1 is
-about 15 kills, 905 hp, 9 s; wave 3 about 25 kills, 17 s. Rewards
+about 15 kills, 925 hp, 9 s; wave 3 about 26 kills, 17 s. Rewards
 Spread against the packs, Giant slayer for the lasers.
 
 **8: chasing packs, lasers and mortars (1 + 4 + 5).** Level 1's slow mass
-(at most 18, 20, 23) pushes the party back, and backing away has to dodge a
-laser's line (1, 1, 2) and the shells (1, 1, 2 mortars) at once: the first
+(x1.15 alive: packs of 9-14, at most 20, 23, 27) pushes the party back,
+and backing away has to dodge a laser's line (1, 2, 2) and the shells (1,
+2, 2 mortars) at once: the first
 level where the way out is itself dangerous. Wave 1 is about 12.5 kills,
 980 hp, 10 s; wave 3 about 19 kills, 18 s. Rewards Spread against the
 packs, Focus for the standing targets.
 
 **9: everything that hurts from where it stands, before Stompy (2 + 3 + 4 +
-5).** A loose swarm (5, 6, 7) presses while small archers (1, 1, 2) creep
-in from the edges, lasers (1, 1, 2) stand off and mortars (2, 2, 3) shell:
+5).** At x1.2 alive: a loose swarm (6, 7, 8) presses while small archers
+(1, 2, 2) creep in from the edges, lasers (1, 2, 2) stand off and mortars
+(2, 3, 3) shell:
 what Stompy's summoned swarmers, lobbed rocks and volleys will ask, in
 parts. The hardest of the first ten: every cheap core (the archers) is also
 something shooting. Wave 1 is about 6 kills (the cores are in the mortars,
 lasers and archers), 885 hp, 9 s; wave 3 about 10 kills, 1560 hp, 16 s.
-Rewards Focus and Frenzy; nine points.
+Rewards Focus and Frenzy; about seven points.
 
 **10: Stompy.** The boss as it stands: a pinball charge that bounces off
 the screen's edges, mortar volleys of arcing shells, an avalanche of rocks
 every 12 s, and hunter swarmers it summons in threes. One wave; 3528 hp,
-about 45 s of shooting at 99 dps with armour 25 (less with nine points).
+about 45 s of shooting at 99 dps with armour 25 (less with about eight points).
 
 #### Introductions, 11-15
 
 The second set is harder enemies, each with something already met, at x1.75
 to x2.
 
-**11: the splitter.** A big body (1, 1, 2; 245 hp, nineteen arrows) that
-bursts into three swarmers when it dies, in a thin swarm (4, 5, 5; 61 hp,
-four arrows). Pop it away from the party, not on top of it. The gentlest of
+**11: the splitter.** A big body (2, 2, 2 at x1.3 alive; 245 hp,
+nineteen arrows) that bursts into three swarmers when it dies, in a thin
+swarm (5, 6, 7; 61 hp, four arrows). Pop it away from the party, not on top of it. The gentlest of
 the five: it only turns into what level 2 taught. Wave 1 is about 11 kills,
 1225 hp, 12 s; wave 3 about 17 kills, 22 s (a little less with the
 splitters' swarmers). Rewards Splash and Control.
 
-**12: the dart.** Darts (1, 2, 2; 59 hp, no armour, four arrows, five
-cores) lock onto the nearest troop, cut through the swarm (4, 5, 5) at 55
+**12: the dart.** Darts (2, 2, 3 at x1.35 alive; 59 hp, no armour, four
+arrows, five cores) lock onto the nearest troop, cut through the swarm (5,
+6, 7) at 55
 px/s and explode for 24 in a 28 px radius before they touch (no cores if
 they do); the Archer is faster, but the dart keeps its lock. The cheap cores
 and the threat at once: shoot them first. Wave 1 is about 11 kills, 675 hp,
 7 s; wave 3 about 17 kills, 10 s. Rewards Frenzy (more arrows on a dart
 sooner) and Frost.
 
-**13: the sniper, no swarmers.** Snipers (1, 1, 2; 280 hp) wander and aim a
-red line from anywhere on the map, locking it 0.75 s before a 26-damage
-shot, while tanks (2, 2, 3; 112 hp, nine arrows) walk in to bump. Keep
-moving to slip the line without backing into a tank; the cores are in the
-tanks. Wave 1 is four kills, 840 hp, 8 s; wave 3 about seven kills, 16 s.
-Rewards Focus or Frenzy.
+**13: the arcspread, no swarmers.** Arcspreads (2, 2, 2 at x1.4 alive, so
+about six rings in the air; 280 hp, twenty-two
+arrows, five cores) walk to range and every 3 s loose four arcs in a ring:
+a quarter-turn apart, each an eighth of a circle wide, growing outward at
+40 px/s for 10 s, so about three rings are in the air from each, 26 a hit (21 through a troop's armour). The answer is to
+stand in a gap as the ring passes, not to outrun it. Tanks (3, 4, 4; 154
+hp, twelve arrows) come up and walk in to bump, so the gap has to be found while slow
+bodies close in. It replaced the sniper, whose locked line read the same as
+the laser's. Wave 1 is four kills, 1020 hp, 10 s; wave 3 about seven
+kills, 18 s. Rewards Focus or Frenzy.
 
-**14: the roach, no swarmers.** Roaches come in pairs (2, 2, 3; 280 hp,
-twenty-two arrows) and shoot 26-damage bolts at 80 px, just inside the
-Archer's 95, walking at 35 px/s; tanks (1, 1, 2) fill the field. Shoot from
-the edge of their range and keep moving. Wave 1 is four kills, 1120 hp, 11
-s; wave 3 about seven kills, 19 s. Rewards Focus and Giant slayer (fewer
+**14: the roach, no swarmers.** Roaches come in pairs (3, 4, 4 at x1.45
+alive; 280 hp, twenty-two arrows) and shoot 26-damage bolts at 80 px, just
+inside the Archer's 95, walking at 35 px/s; tanks (2, 2, 3) fill the
+field. Shoot from
+the edge of their range and keep moving. Wave 1 is four kills, 1150 hp, 12
+s; wave 3 about seven kills, 21 s. Rewards Focus and Giant slayer (fewer
 stops to shoot).
 
-**15: the pulse walker.** Pulse walkers (1, 1, 2; 280 hp, 22 px/s) burst 55
-px round themselves every 3.2 s after a 0.6 s ring, while level 1's chasing
-packs (at most 18, 20, 23; 70 hp, five arrows) push the party toward them.
-Kite both. Last of the five because it is the one that most punishes being
-cornered. Wave 1 is about 16.5 kills, 1400 hp, 14 s; wave 2 about 23.5
-kills, 20 s. Wave 3 is a miniboss wave: the Great Pulse Walker (below)
-comes with three loose swarmers (no packs, no other pulse walkers), and the
-level is cleared when it dies: 5600 hp, 7000 effective, 71 s at 99 dps,
-21 s at the 337 dps of all twelve points on one target (Focus, Deep focus
-and Precision, on to Giant slayer and to Repeat, and seven +5% damage
-beads on the way: 1.4 x 1.2 x 1.25 x 1.2 x 1.35), about 26 s with a fifth
-of the arrows going to the swarmers (a guess). Its 85 px pulse leaves 10 px between its edge and the
-Archer's 95 px range: shoot it from the edge of range and keep moving.
-Rewards Spread for the packs, Focus for the miniboss.
+**15: the sprayer.** Sprayers (2, 2 at x1.5 alive; 280 hp; in place of the
+pulse walker) stand where they came up and never stop shooting: a
+small shot every 0.35 s at a random angle, 65 px/s, 21 a hit (16.6 through
+armour). Nothing is aimed; the stream is densest beside a sprayer and thins
+with distance, so the answer is to keep away and watch the gaps. Level 1's
+chasing packs (of 12-18, 14-21; at most 27, 31; 70 hp, five arrows) push
+the party back, and backing away has to find a gap in two streams while
+the packs close. Wave 1 is about 16 kills, 1400 hp, 14 s; wave 2 about
+22.5 kills, 20 s. Wave 3 is a miniboss wave: the Great Sprayer (above)
+comes with three loose swarmers (no packs, no other sprayers), and the
+level is cleared when it dies: 3360 hp, 4200 effective, 42 s at 99 dps, 13
+s at the 312 dps of the ten points a player who needed three tries a level
+has there, all on one target (Focus, Deep focus and Precision, on to Giant
+slayer and to Repeat, five +5% damage beads on the way: 1.4 x 1.2 x 1.25 x
+1.2 x 1.25), about 17 s with a fifth of the arrows going to the swarmers
+(a guess). Keep a distance from it and shoot through the thin parts of its
+two streams. Rewards Spread for the packs, Focus for the miniboss.
 
 #### Combinations, 16-19
 
 **16: darts and a splitter in a thin swarm (12 + 11).** Two priority
 targets: one to shoot first, one to shoot away from the party. Swarmers 4,
-5, 5 (79 hp, five arrows); darts 1, 2, 2 (76 hp); a splitter (315 hp). Wave
+At x1.55 alive: swarmers 6, 7, 8 (79 hp, five arrows); darts 2, 3, 3 (76
+hp); splitters 1, 1, 2 (315 hp). Wave
 1 is about 9 kills, 1120 hp, 11 s; wave 3 about 14 kills, 17 s. Rewards
 the beads and Precision (fewer arrows per dart) or Frenzy.
 
-**17: roaches, pulse walkers and a tank, no swarmers (14 + 15 + 1).**
-Everything wants to be close and everything is slower than the Archer: one
-roach pair (2, 2, 2; 315 hp), pulse walkers (1, 1, 2) and a tank (126 hp,
-ten arrows, five cores). Kite in wide circles; holding ground is what it
-punishes. The tank is a third slow body to keep out of the circle and the
-cheap cores; the roaches are a pair on every wave (they were 2, 2, 3), so
-the level asks more moving than before and no more shooting. Wave 1 is
-four kills, 1340 hp, 14 s; wave 3 about seven kills, 25 s. Rewards Focus;
+**17: roaches, sprayers and a tank, no swarmers (14 + 15 + 1).**
+The sprayers stand where they came up, the rest walk close, and all are
+slower than the Archer.
+At x1.6 alive: roaches (3, 3, 4, in pairs; 315 hp) whose bolts reach 80
+px, sprayers (2, 2, 3) whose streams fill the space round them, and tanks
+(1, 1, 2; 173 hp, fourteen arrows, five cores) that bump. Kite in wide circles
+through the thin parts of the streams; holding ground is what it punishes.
+The tanks are the cheap cores. Wave 1 is four kills, 1460 hp, 15 s; wave
+3 about seven kills, 2550 hp, 26 s. Rewards Focus;
 Point blank only if the player dares.
 
-**18: snipers, darts and crossing packs that come back (13 + 12 + packs).**
-Lines and lanes, at x2.5: packs of 6-9 (at most 27, 31, 35; 88 hp, six
-arrows) cross the middle and turn back, a sniper's line (1, 1, 2) has to be
-slipped, and a dart (1, 1, 2) comes through the pack. Wave 1 is about 14
-kills, 1500 hp, 15 s; wave 3 about 23 kills, 26 s. Rewards Spread, Frenzy
-for the darts.
+**18: an arcspread, darts and crossing packs that come back (13 + 12 +
+packs).** Rings and lanes, at x2.5 hp and x1.65 alive: packs of 10-15
+(11-17, 13-20; at most 44, 51, 58; 88 hp, six arrows) cross the middle and
+turn back, one arcspread's rings (30 a hit, 24 through armour; its
+setpoint is 0.61 so the level's x1.65 keeps it at one) have to be slipped,
+and darts (2, 3, 3) come through the packs. One arcspread on every wave rather than up to two: its
+rings every 3 s (about three in the air) are enough over the crossing
+swarmers, and two arcspreads would leave no gap to stand in, so the waves grow by the packs and the darts. Wave 1 is about 16
+kills, 1510 hp, 15 s; wave 3 about 29 kills, 2660 hp, 27 s. Rewards
+Spread, Frenzy for the darts.
 
-**19: the ground is the danger, before the Dragon (2 + 14 + 15 + 5).** A
-swarm (4, 5, 5) pushes the party into a roach pair's range (2) and pulse
-walkers' bursts (1, 1, 2) while mortars (1, 1, 2; 490 hp) shell where it
+**19: the field is the danger, before the Dragon (2 + 14 + 15 + 5).** At
+x1.7 alive: a swarm (7, 8, 9) pushes the party into the roaches' range (3,
+3, 4, in pairs) and through the sprayers' streams (2, 3, 3; about 20 shots
+in the air on wave 3) while mortars (2, 3, 3; 490 hp) shell where it
 stands, as the Dragon's fire breath and walls will. Wave 1 is about 6
-kills, 1750 hp, 18 s; wave 3 about 10 kills, 32 s. Rewards Giant slayer and
+kills, 1750 hp, 18 s; wave 3 about 10.5 kills, 3150 hp, 32 s. Rewards Giant slayer and
 Control;
-fifteen points.
+about twelve points.
 
 **20: the Dragon.** The boss as it stands: fire breath and fire walls. One
 wave; 9450 hp, about 119 s of shooting at 99 dps with armour 25; with
-sixteen points (Focus, Deep focus, Precision, Giant slayer, Repeat and
-Point blank with nine +5% damage beads on the way: 1.4 x 1.2 x 1.25 x 1.2 x
-1.2 x 1.45) the party's damage is about 4.4 times that, about 27 s of
+about thirteen points (Focus, Deep focus, Precision, Giant slayer, Repeat
+and Point blank with seven +5% damage beads on the way: 1.4 x 1.2 x 1.25 x
+1.2 x 1.2 x 1.35) the party's damage is about 4 times that, about 30 s of
 shooting (a guess, with every arrow on the Dragon).
 
 **With and without swarmers, crossing packs, three types.** Levels 13, 14
 and 17 have no swarmers and fill their quotas from slots that refill
-(tanks, snipers, roaches, pulse walkers); `tests/level_design.lua` checks
+(tanks, arcspreads, roaches, sprayers); `tests/level_design.lua` checks
 each wave's field holds at least a quarter of wave 1's quota in cores at
 once, and `tests/wave_flow.lua` plays wave 1 of each. Crossing packs that do
 not track the party are on 6, 7 and 18; chasing packs on 1, 8 and 15.
@@ -624,9 +708,11 @@ two enemies the campaign does not introduce. `archer_wall`: a thin swarm,
 small archers 1, 2, 2 and a pulsar once a wave; level 3 is this without the
 pulsar. The pulsar stays benched: the five introductions of 11-15 go to the
 five enemies the second set's combinations use (the splitter, the dart, the
-sniper, the roach, the pulse walker), and introducing it would take one of
-those out of 16-19; it is also, like the laser and the mortar, a thing that
-stands and fires patterns, which the second set already has in the sniper.
+arcspread, the roach, the sprayer), and introducing it would take one
+of those out of 16-19; it is also a thing that stands and fires patterns,
+which the second set already has in the arcspread. The sniper is no longer
+in any level (its locked line read the same as the laser's), nor the pulse
+walker (the sprayer took its place); both stay in the game's code.
 To play a benched design, give it a level number in `LEVEL_SPAWN_POOLS` and
 an introduction for each enemy it brings.
 
@@ -701,12 +787,28 @@ A level is an entry in `LEVEL_SPAWN_POOLS` (`spawns/levelmanager.lua`):
 - A boss level is `BOSS_BY_LEVEL[n]` (the boss's name) and
   `level_to_boss_enemy[n]` in `main.lua`, with no spawn table.
 
-How an enemy arrives is its type's spawn style (`ENEMY_SPAWN_STYLES` in
-`spawns/spawnmanager.lua`): by default it walks in from a point off screen;
-`'emerge'` (the laser) comes up out of the ground at `Emerge_Point` inside
-the arena, after a floor telegraph. The director, one-shot specials and the
-debug arena all send through `Spawn_Group_With_Location`, which picks the
-style.
+**Who comes from where.** Swarmers of every kind (loose swarmers, chasing,
+crossing and re-entering packs, a boss's hunter swarmers, a spawner's brood
+and a splitter's three) walk in from off screen
+(`ENEMY_SPAWN_OFFSCREEN` in `spawns/spawnmanager.lua`). Every other enemy a
+level sends, the tank too, comes up on the stage (`Enemy_Spawn_Style` gives `'emerge'`):
+at an `Emerge_Point` inside the arena (40 px from the edges, 110 px from
+every troop, past the Archer's 95 range, 60 px from any special already up
+or any spot already coming up), under a floor telegraph in its own colour
+(`enemy_to_color`) and about its size (`Emerge_Radius`) for 1 s
+(`EMERGE_TELEGRAPH`), then its body rises over 0.35 s (`EMERGE_RISE`): the
+type's own `draw_body` for the laser, mortar, dart and spawner, a plain box
+its size for the rest (the tank's 24 x 24). Only then is the enemy made, flagged `emerged`, and
+it holds its first attack `EMERGE_SETTLE` (1 s), so nothing fires the
+instant it appears. A blast in the meantime cancels the marker. A spawner,
+small archer or pulsar that comes up parks where it rose (no walk in). The
+bosses, the minibosses (`Spawn_Emerging_Miniboss`), the dragon's eggs and
+critters keep their own arrival (`ENEMY_SPAWN_OWN_ARRIVAL`). The paths:
+the director's slots and its special pool (`director_spawn`), one-shot
+`specials` (`tick_special_events`), the legacy pools and the debug arena all
+send through `Spawn_Group_With_Location`, which picks the style; packs
+(`Spawn_Crossing_Pack`), brood, splits and summons make swarmers directly,
+off screen or beside their maker as before.
 
 A level without swarmers must name at least one refilling slot, since
 one-shot specials do not come back; `tests/level_design.lua` checks each
@@ -734,8 +836,9 @@ From master (c6754307), with what they need:
   notch, a 9 px ring and four sparks on landing, and the warning and landing
   sounds at half the boss's volume, the thud pitched up to 1.6. Each leaves
   the barrel on the side facing its own landing spot.
-- **Spawner** (reworked): walks to a park point inside the edge it came in
-  by, turns static and hatches six brood every 5 s (plus a 1 s cast) while it
+- **Spawner** (reworked): parks where it comes up on the stage (one sent
+  any other way walks to a park point inside the edge it came in by), turns
+  static and hatches six brood every 5 s (plus a 1 s cast) while it
   has room under twelve. Brood are half-hp, half-damage Zerglings
   (`mini_swarmer` in `_set_unit_base_stats`); they drop a core each.
 - **Laser** (reworked): a 2 s charge, the last 1.5 s locked, a beam that
@@ -748,7 +851,8 @@ From master (c6754307), with what they need:
   another laser, a spawner or a spot already coming up, the furthest of 20
   random candidates from the last 4 spots, marked down past 220 px from the
   party, and the nearest to fitting if none fits) and puts an `EmergeMarker`
-  there: a pulsing blue pool on the floor for 1 s (`EMERGE_TELEGRAPH`), then
+  there: a pulsing pool on the floor (now in the enemy's own colour, and
+  used by every special: see "Who comes from where") for 1 s (`EMERGE_TELEGRAPH`), then
   a burst of grit with the stomp's impact sound and the laser's own body
   growing and fading in over 0.35 s (`EMERGE_RISE`). Only then is the enemy
   made, so until then there is nothing to hit, target or be hit by; a blast
@@ -757,10 +861,50 @@ From master (c6754307), with what they need:
 - **Small archer** (improved): steps 30 px toward the middle between shots,
   down to 70 px from it, and shoots the closest troop
   (`Helper.Target:get_closest_troop`, ported). The archer, goblin archer and
-  big goblin archer got the same closest-troop targeting.
+  big goblin archer got the same closest-troop targeting. Its range is its
+  `base_attack_range` (500): `Unit:calculate_stats`, run at the end of
+  `Enemy:init` and every frame, sets `attack_range` from that, so a range
+  set only as `attack_range` became 0 and the small archer (and the archer
+  and big goblin archer) never had a troop in range and never shot.
 - **Splitter** (fixed): its swarmers are sent from the arena's timer (the
   splitter's own timer stops when it dies) and counted as pending spawns;
   here also not when the blast killed it or once a blast has gone off.
+
+- **Arcspread** (in the campaign in place of the sniper, levels 13 and 18;
+  `enemies/regular/arcspread.lua`, `Arcspread` and `DamageArc` in
+  `helper/spells/v2/instants.lua`): walks to range and every 3 s
+  (`enemy_attack_cooldowns`; it was 5 s, too sparse to matter: now about
+  three rings are in the air from each) looses four bands of arcs, a
+  quarter-turn apart from a random angle, each band an eighth of a circle
+  wide and two lines thick, growing outward at 40 px/s for 10 s. A band
+  that touches a troop hits it once (26 on level 13, 30 on 18; 21 and 24
+  through armour) and flashes out. 280 hp on 13, 350 on 18 (the special's
+  140 by the level's scale), five cores. Fixed here: its start angle was
+  `math.random(2*math.pi)`, one of six whole numbers; the two lines of a
+  band each hit (double damage), now they share their hits; and its arcs
+  outlived the wave: a blast, the level ending or the run ending now takes
+  every arc away (`DamageArc:wave_over`).
+- **Sprayer** (new, in place of the pulse walker: levels 15, 17 and 19;
+  `enemies/regular/sprayer.lua`): a round body, size 'large' (24 x 24;
+  280 hp on 15, 315 on 17, 350 on 19, as the pulse walker), that stays
+  where it comes up on the stage, as the laser does, and never stops
+  shooting: one `EnemyProjectile` every `SPRAYER_INTERVAL` (0.35 s) at a
+  uniformly random angle, 8 x 4, `SPRAYER_SPEED` 65 px/s, flying straight
+  until it hits a troop (once, through armour), a wall, or has flown 300
+  px; 0.8 of its damage (20.8 on 15, 16.6 through armour; 24 on 19). Not
+  aimed, no windup: the danger is the density of the stream, read by
+  watching it. The stream is its own timer, not the cast system; it holds
+  while the sprayer is dead, stunned, frozen or silenced, and for
+  `EMERGE_SETTLE` after it comes up on the stage. The arithmetic: a troop
+  is hit by a shot passing within about 9 px across (collider 5 + shot 4),
+  so at a distance d a share 9 / (2 pi d) of the shots: at 60, 100 and 150
+  px about 0.068, 0.041 and 0.027 hits a second a troop, 0.2, 0.12 and 0.08
+  on three troops spread apart, 3.4, 2.0 and 1.4 hp a second from one
+  sprayer against the party's 3 x 125 (a steady tax, not a burst). About 7
+  shots in the air from one (at most 14). Enemy projectiles now go with
+  their wave as the arcs do: a blast, the level's end, the party falling or
+  leaving the level takes every one away (`Enemy_Projectile_Wave_Over` in
+  `enemies/regular/shooter.lua`), the roaches' and small archers' bolts too.
 
 Considered and left out: master's tank, swarmer and hunter swarmer changes
 (they serve master's level orb, swarm clumping and orb-speed systems, which

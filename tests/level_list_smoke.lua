@@ -92,7 +92,8 @@ local function copy(t)
 end
 _G.copy = copy
 saved_run = {}
-system = {save_state = function() end, save_run = function(d) saved_run = copy(d or {}) end, load_run = function() return copy(saved_run) end}
+state_saves = 0
+system = {save_state = function() state_saves = state_saves + 1 end, save_run = function(d) saved_run = copy(d or {}) end, load_run = function() return copy(saved_run) end}
 set_cursor_simple = function() end
 open_options = function(self) self.paused = true end
 close_options = function(self) self.paused = false end
@@ -269,13 +270,14 @@ check(screen.time == 0 and not screen.opened, 'the page waits for the wipe to cr
 IN_TRANSITION = false
 frame(60)
 check(pointer_shown == true, 'the system pointer is shown over the page')
-check(texts['Levels'] and texts['Pick a level, spend its points on the tree, and start.'], 'it has its title and note')
+check(texts['Levels'] and texts['Pick a level, spend your points on the tree, and start.'], 'it has its title and note')
 for i = 1, #PRESTIGE_LEVELS do check(texts[tostring(i)], 'place ' .. i .. ' has a tile') end
 check(texts['20'] and not texts['21'], 'twenty tiles')
 check(texts['Stompy'] and texts['Dragon'] and texts['3 waves'], 'boss tiles say their boss, combination tiles their waves')
-check(texts['New: Laser'] and texts['New: Swarmer pack & Tank'] and texts['New: Pulse walker'] and texts['New: Small archer'] and not texts['New: Crossing pack'], 'introduction tiles say what they bring')
-check(screen.selected == 1 and Prestige.run and Prestige.run.level == 1 and Prestige.run.points == 3 and not Prestige.run.started, 'place 1 is selected, with a fresh tree and its three points')
-check(texts['Level 1'] and texts['Tank, Swarmer pack'] and texts[' of 3 points left'] and texts['Start level'], 'the panel shows the level, what it sends, its points and Start level')
+check(texts['New: Laser'] and texts['New: Swarmer pack & Tank'] and texts['New: Sprayer'] and not texts['New: Pulse walker'] and texts['New: Small archer'] and texts['New: Arcspread'] and not texts['New: Sniper'] and not texts['New: Crossing pack'], 'introduction tiles say what they bring')
+check(screen.selected == 1 and Prestige.run and Prestige.run.level == 1 and Prestige.run.points == nil and not Prestige.run.started, 'place 1 is selected')
+check(texts['Level 1'] and texts['Tank, Swarmer pack'] and texts['0'] and texts[' points'] and texts['0 / 40 xp'] and texts['Start level'], 'the panel shows the level, what it sends, the points (none on a fresh save), the XP bar and Start level')
+check(texts['XP x1. First clear: +20 xp.'], 'and what the level pays')
 check(next(saved_run) == nil, 'a selection made for the player is not saved')
 check(texts['Clearing it opens level 2.'], 'the details say what clearing it opens')
 check(texts['New here: Swarmer pack and Tank.'], 'and what the level brings')
@@ -295,7 +297,15 @@ frame(5)
 check(not screen.pointer_hand, 'and is not shown as clickable')
 
 -- the tree in the panel
-check(Prestige.has('archer') and Prestige.points() == 3, 'the Archer is held before anything is bought, the level\'s three points to spend')
+check(Prestige.has('archer') and Prestige.points() == 0, 'the Archer is held before anything is bought, and no points yet')
+point_at_node('frenzy_b0'); frame(2)
+check(screen.tree:tooltip_lines(screen.tree.hovered)[3].text == 'No points left', 'with no points nothing can be bought')
+-- ctrl+g (a point for testing) fills the bar being filled
+local saves_before = state_saves
+for _ = 1, 3 do input.lctrl.down = true; input.g.pressed = true; frame(); input.lctrl.down = false end
+check(Prestige.points() == 3 and Prestige.xp() == 40 + 110 + 180 and state_saves == saves_before + 3, 'ctrl+g thrice: three bars, three points, saved')
+frame(2)
+check(texts['3'] and texts['0 / 250 xp'], 'the bar shows the next one')
 point_at_node('frenzy_b0'); frame(2)
 check(screen.tree.hovered and screen.tree:tooltip_lines(screen.tree.hovered)[1].text == '+5% move speed', 'the bead on the way to Bloodlust has its tooltip')
 check(#screen.tree:tooltip_lines(screen.tree.hovered) == 3 and screen.tree:tooltip_lines(screen.tree.hovered)[3].text == 'Click to buy', 'three short lines, the last what a click does')
@@ -303,13 +313,13 @@ check(screen.pointer_hand, 'and is shown as clickable: nothing comes first')
 click_node('bloodlust')
 check(not Prestige.has('bloodlust') and played.deny == 2 and screen.tree.toast.text == 'Not connected', 'a node further out waits for the one before it')
 click_node('frenzy_b0'); check(Prestige.has('frenzy_b0') and played.node == 1 and Prestige.points() == 2, 'the bead is bought, with the small sound')
-check(saved_run.level == 1 and saved_run.prestige_run.tree.frenzy_b0 == true and saved_run.prestige_run.points == 2 and not saved_run.prestige_run.started, 'and the selection is saved with it')
+check(saved_run.level == 1 and saved_run.prestige_run.tree == nil and state.prestige.tree.frenzy_b0 == true and not saved_run.prestige_run.started, 'the tree is the save\'s, saved with it, and the selection saved too')
 click_node('bloodlust'); check(Prestige.has('bloodlust') and played.nodeBig == 1 and Prestige.points() == 1, 'then Bloodlust, with its sound')
 click_node('frenzy_b1'); check(Prestige.has('frenzy_b1') and played.node == 2 and Prestige.points() == 0, 'then the bead before Point blank')
 click_node('in_nw')
 check(not Prestige.has('in_nw') and played.deny == 3 and screen.tree.toast.text == 'No points left', 'with no point left a node is refused, with a sound and a reason')
 click_node('frenzy_b1'); check(not Prestige.has('frenzy_b1') and played.click and Prestige.points() == 1, 'a held node is handed back for its point')
-check(saved_run.prestige_run.tree.frenzy_b1 == nil, 'and the run is saved without it')
+check(state.prestige.tree.frenzy_b1 == nil, 'and the save without it')
 click_node('archer'); check(Prestige.has('archer') and screen.tree.toast.text == 'Always kept', 'the Archer is kept')
 click_node('in_sw'); check(Prestige.has('in_sw') and Prestige.points() == 0, 'the bead across towards Frost is bought')
 for _, n in ipairs(Prestige.NODES) do point_at_node(n.id); frame(2) end
@@ -333,14 +343,21 @@ check(saved_run.prestige_run.started and saved_run.level == 1, 'the started run 
 screen:on_exit()
 check(pointer_shown == false, 'the system pointer is hidden again on the way out')
 
--- back from a cleared level: both tracks open; another level discards the tree
+-- n more points free to spend: the save's XP set to buy them
+local function give(n)
+  local xp = 0
+  for i = 1, Prestige.points_spent() + n do xp = xp + Prestige.bar_cost(i) end
+  state.prestige.xp = xp
+end
+-- back from a cleared level: the next one open; the tree as it was
 check(state.prestige.last_level == 1, 'the level started is remembered')
 Prestige.wave_cleared({level = 1}); Prestige.end_run()
 state.prestige.cleared[1] = true
-Prestige.last_result = {level = 1, wave = 3, waves = 3, cleared = true}
+Prestige.last_result = {level = 1, wave = 3, waves = 3, cleared = true, tally = {cores = 84, kill = 0, clear = 10, first = 20, points = 1}}
 saved_run = {}
 open_screen()
-check(Prestige.last_result == nil and texts['Level 1 cleared. Level 2 is open.'], 'the list says the level was cleared and what it opened')
+check(Prestige.last_result == nil and texts['Level 1 cleared. Level 2 is open. +114 xp (84 cores, 10 clear, 20 first clear), +1 point.'], 'the list says the level was cleared, what it opened and what it earned')
+check(texts['XP x1. First-clear bonus taken.'], 'a cleared level says its first-clear bonus is taken')
 check(screen.selected == 1, 'the last level played is selected again')
 do
   local lines, lit, elbows = 0, 0, {}
@@ -365,9 +382,11 @@ do
   end
 end
 click(2)
-check(screen.selected == 2 and Prestige.run.level == 2 and Prestige.run.points == 3 and texts['Level 2'], 'place 2 is selected, with three points')
+check(screen.selected == 2 and Prestige.run.level == 2 and Prestige.points() == 0 and Prestige.has('frost') and texts['Level 2'], 'place 2 is selected, with the same tree')
 frame(60)
 check(texts['Swarmer, Tank'] and texts['New here: Swarmer.'], 'its roster line, and what it brings')
+check(texts['XP x1.06. First clear: +21 xp.'], 'level 2 pays a little more')
+give(3)
 click_node('spread_b0'); check(Prestige.points() == 2, 'a node is bought there')
 click(3)
 check(screen.selected == 2 and screen.toast.text == 'Clear level 2 first', 'place 3 waits for place 2')
@@ -376,7 +395,7 @@ check(screen.selected == 2 and screen.toast.text == 'Clear level 5 first', 'plac
 -- further on: a combination level and a boss
 for level = 2, 8 do state.prestige.cleared[level] = true end
 click(9)
-check(screen.selected == 9 and Prestige.run.level == 9 and Prestige.points() == 9 and not Prestige.has('spread_b0') and Prestige.has('archer'), 'selecting place 9 starts a fresh tree, with its nine points')
+check(screen.selected == 9 and Prestige.run.level == 9 and Prestige.points() == 2 and Prestige.has('spread_b0') and Prestige.has('frost'), 'selecting place 9 keeps the tree and the points')
 frame(2)
 check(texts['Level 9'] and texts['Clearing it opens level 10.'] and texts['Combines enemies from the levels before it.'], 'a combination level says so')
 check(texts['Swarmer, Small archer, Laser, Mortar'], 'with its roster line')
@@ -397,14 +416,14 @@ do
   graphics.polygon = real_polygon
   check(screen.selected == 5 and texts['3 waves: collect 20 and 28 cores, then kill the Great Mortar.'], 'level 5 says its miniboss wave')
   check(diamonds == 2, 'the miniboss levels\' tiles have their mark (' .. diamonds .. ')')
-  check(Level_Waves_Line(15) == '3 waves: collect 20 and 28 cores, then kill the Great Pulse Walker.' and Level_Waves_Line(4) == '3 waves: collect 20, 28 and 36 cores.', 'and level 15 its own; the others their quotas')
+  check(Level_Waves_Line(15) == '3 waves: collect 20 and 28 cores, then kill the Great Sprayer.' and Level_Waves_Line(4) == '3 waves: collect 20, 28 and 36 cores.', 'and level 15 its own; the others their quotas')
 end
 for level = 2, 8 do state.prestige.cleared[level] = nil end
 click(1)
-check(screen.selected == 1 and Prestige.run.level == 1 and Prestige.points() == 3 and Prestige.held_count() == 1, 'selecting another level starts a fresh tree')
-check(saved_run.level == 1 and saved_run.prestige_run.points == 3, 'and saves the selection')
+check(screen.selected == 1 and Prestige.run.level == 1 and Prestige.points() == 2 and Prestige.has('spread_b0'), 'selecting another level keeps the tree')
+check(saved_run.level == 1 and saved_run.prestige_run.points == nil, 'and saves the selection')
 click(1)
-check(Prestige.points() == 3, 'selecting it again changes nothing')
+check(Prestige.points() == 2, 'selecting it again changes nothing')
 input.enter.pressed = true; frame()
 transition.transition_action()
 check(went and went.data.level == 1 and went.data.prestige_run.started, 'enter starts the selected level')
@@ -418,18 +437,19 @@ do
   Prestige.end_run()
   Prestige.resume(saved)
   open_screen()
-  check(screen.selected == 2 and Prestige.has('focus_b0') and Prestige.points() == 2, 'a continued run is back on its level, with its tree')
+  check(screen.selected == 2 and Prestige.has('focus_b0') and Prestige.points() == 1, 'a continued run is back on its level, with the tree')
   screen:on_exit()
 end
--- continue: a run saved under the old tree (its gate and arms) comes back
--- on the level list with the old nodes dropped and their points to spend
+-- continue: a run saved when each run had its own tree and points comes
+-- back on the level list, on the save's tree
 do
   Prestige.end_run()
+  local held = Prestige.held_count()
   Prestige.resume({level = 2, wave = 1, points = 0, started = true, layout = PRESTIGE_SAVE_LAYOUT, tree = {archer = true, power = true, archer_b1 = true}})
-  check(Prestige.run and not Prestige.run.started and Prestige.points() == 2 and Prestige.held_count() == 1, 'an old-tree run gets its two points back and is not started')
+  check(Prestige.run and not Prestige.run.started and Prestige.run.tree == nil and Prestige.held_count() == held, 'an old run loses its own tree and is not started')
   open_screen()
   frame(2)
-  check(screen.selected == 2 and Prestige.points() == 2 and Prestige.has('archer'), 'and opens on the level list with them')
+  check(screen.selected == 2 and Prestige.points() == 1 and Prestige.has('focus_b0'), 'and opens on the level list, the save\'s tree and points')
   screen:on_exit()
 end
 
@@ -438,13 +458,13 @@ went = nil
 Prestige_Start_Run()
 check(went and went.name == 'level_list', 'restart run goes to the level list')
 open_screen()
-check(screen.selected == 2 and not Prestige.has('focus_b0') and Prestige.points() == 3, 'with the same level selected and a fresh tree')
+check(screen.selected == 2 and Prestige.has('focus_b0') and Prestige.points() == 1, 'with the same level selected and the same tree')
 screen:on_exit()
 
 -- back from a lost run
-Prestige.last_result = {level = 2, wave = 3, waves = 5, cleared = false}
+Prestige.last_result = {level = 2, wave = 3, waves = 5, cleared = false, tally = {cores = 31.8, kill = 0, clear = 0, first = 0, points = 0}}
 open_screen()
-check(texts['Level 2: the party fell on wave 3 of 5.'], 'the list says where the run ended')
+check(texts['Level 2: the party fell on wave 3 of 5. +32 xp.'], 'the list says where the run ended and what it earned')
 frame(60 * 4)
 check(screen.toast == nil or (screen.time - screen.toast.at) < 3.6, 'toasts fade')
 screen:on_exit()

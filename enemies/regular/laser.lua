@@ -84,7 +84,7 @@ fns['init_enemy'] = function(self)
       lock_last_duration = 1.5,
       charge_duration = 2.0,
       -- Beam lingers (fading) after the hit lands.
-      fire_duration = 0.8,
+      fire_duration = 0.35,
       face_beam = true,
     },
   }

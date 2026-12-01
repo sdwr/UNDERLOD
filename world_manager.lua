@@ -428,6 +428,9 @@ function WorldManager:on_exit(to)
   Helper:release()
   set_cursor_simple()
 
+  -- The XP earned in the level is the save's: written now, whichever way
+  -- the level was left (the pause menu's main menu button too).
+  Prestige.save()
   -- A run that ended, in defeat or with its level cleared, is over: it is
   -- not saved to be continued.
   if self.run_over or (self.current_arena and self.current_arena.died) then

@@ -8,10 +8,11 @@
 -- the grid the selected level's details, its points and the Start level
 -- button; on the right its tree (TreeView, tree_view.lua).
 --
--- Selecting an open level gives it a fresh tree (the free Archer) and the
--- level's points (Prestige.level_points); nodes are bought and handed back
--- in the panel, and Start level (or Enter) plays the level with what is
--- bought. Drawn at the window's own resolution, with the tree view's fonts
+-- The tree is the save's: the same whichever level is selected, bought
+-- with the points the XP has earned (the bar in the details: points free,
+-- and the XP to the next). Nodes are bought and handed back freely in the
+-- panel (each change is saved), and Start level (or Enter) plays the
+-- selected level with what is held. Drawn at the window's own resolution, with the tree view's fonts
 -- and colours (PrestigeUI).
 
 LevelListScreen = Object:extend()
@@ -56,7 +57,9 @@ function LevelListScreen:on_enter(from)
   -- how the last run ended, said once
   self.result = Prestige.last_result
   Prestige.last_result = nil
-  self.tree = TreeView{on_change = function() self:save_run() end}
+  -- a change to the tree is saved at once (with the save's state), and the
+  -- selection with it
+  self.tree = TreeView{on_change = function() Prestige.save(); self:save_run() end}
 
   -- What is selected: the level asked for; or a run on its tree not yet
   -- started (continued from the main menu), with that tree; or the level
@@ -122,8 +125,9 @@ function LevelListScreen:save_run()
   system.save_run(data)
 end
 
--- A fresh tree for a level, with its points. save: whether the player chose
--- it (a selection made for them is not saved).
+-- Selects a level (a run on it, not started). The tree stays as it is.
+-- save: whether the player chose it (a selection made for them is not
+-- saved).
 function LevelListScreen:select(level, save)
   if Prestige.level_state(level) == 'locked' then
     PrestigeAudio.play('deny')
@@ -136,7 +140,6 @@ function LevelListScreen:select(level, save)
   self.selected = level
   Prestige.end_run()
   Prestige.new_run(level)
-  self.tree:reveal()
   if save then
     PrestigeAudio.play('click')
     self:save_run()
@@ -176,7 +179,7 @@ function LevelListScreen:layout()
   local start_h = f.h + 20*u
   local d_toast = d_start + start_h + 14*u
   local d_info = d_toast + tf.h + 14*u + 16*u
-  L.details_h = d_info + 3*(tf.h + 6*u) + 10*u
+  L.details_h = d_info + 4*(tf.h + 6*u) + 10*u
   local grid_h = bottom - top - 16*u - L.details_h
   L.tile_w = (L.grid_w - (cols - 1)*L.gap) / cols
   L.tile_h = math.min(L.tile_w * 0.92, (grid_h - (rows - 1)*L.row_gap) / rows)
@@ -254,10 +257,11 @@ function LevelListScreen:update_list(dt)
   end
   if input.enter.pressed then self:start() end
 
-  -- a point for testing
-  if (input['lctrl'].down or input['rctrl'].down) and input['g'].pressed and Prestige.run then
-    Prestige.run.points = Prestige.run.points + 1
-    self:save_run()
+  -- a point for testing: the XP the bar being filled still needs
+  if (input['lctrl'].down or input['rctrl'].down) and input['g'].pressed then
+    local _, into, cost = Prestige.bars(Prestige.xp())
+    Prestige.add_xp(cost - into)
+    Prestige.save()
   end
 end
 
@@ -306,13 +310,33 @@ function LevelListScreen:note()
     if #opened == 0 then rest = '.'
     elseif #opened == 1 then rest = '. Level ' .. opened[1] .. ' is open.'
     else rest = '. Levels ' .. table.concat(opened, ', ', 1, #opened - 1) .. ' and ' .. opened[#opened] .. ' are open.' end
-    return 'Level ' .. number .. ' cleared' .. rest, INK.good
-  elseif r and r.waves == 1 then
-    return 'Level ' .. number .. ': the party fell.', INK.bad
+    local tally = Level_Tally_Line(r.tally)
+    return 'Level ' .. number .. ' cleared' .. rest .. (tally and (' ' .. tally .. '.') or ''), INK.good
   elseif r then
-    return 'Level ' .. number .. ': the party fell on wave ' .. r.wave .. ' of ' .. r.waves .. '.', INK.bad
+    local fell = r.waves == 1 and ('Level ' .. number .. ': the party fell.') or ('Level ' .. number .. ': the party fell on wave ' .. r.wave .. ' of ' .. r.waves .. '.')
+    local tally = Level_Tally_Line(r.tally)
+    return fell .. (tally and (' ' .. tally .. '.') or ''), INK.bad
   end
-  return 'Pick a level, spend its points on the tree, and start.', INK.dim
+  return 'Pick a level, spend your points on the tree, and start.', INK.dim
+end
+
+-- what the last run earned, in one line: '+118 xp (84 cores, 11 clear,
+-- 22 first clear), +1 point'; nil if it earned nothing
+function Level_Tally_Line(tally)
+  if type(tally) ~= 'table' then return nil end
+  local function n(x) return math.floor((x or 0) + 0.5) end
+  local total = (tally.cores or 0) + (tally.kill or 0) + (tally.clear or 0) + (tally.first or 0)
+  if total <= 0 then return nil end
+  local parts = {}
+  if n(tally.cores) > 0 then table.insert(parts, n(tally.cores) .. ' cores') end
+  if n(tally.kill) > 0 then table.insert(parts, n(tally.kill) .. ' kill') end
+  if n(tally.clear) > 0 then table.insert(parts, n(tally.clear) .. ' clear') end
+  if n(tally.first) > 0 then table.insert(parts, n(tally.first) .. ' first clear') end
+  local line = '+' .. n(total) .. ' xp'
+  if #parts > 1 then line = line .. ' (' .. table.concat(parts, ', ') .. ')' end
+  local points = tally.points or 0
+  if points > 0 then line = line .. ', +' .. points .. (points == 1 and ' point' or ' points') end
+  return line
 end
 
 -- what a level is: its boss, or its waves
@@ -420,8 +444,7 @@ function LevelListScreen:draw_panel(L, up)
   graphics.rectangle(L.px + L.pw/2, L.py + L.ph/2, L.pw, L.ph, 6*u, 6*u, ink(INK.panel, up))
   graphics.rectangle(L.px + L.pw/2, L.py + L.ph/2, L.pw, L.ph, 6*u, 6*u, ink(INK.line, up), math.max(1, u))
   local level = self.selected
-  local r = Prestige.run
-  if not level or not r then return end
+  if not level then return end
 
   local x = L.px + 14*u
   local right = L.px + L.pw - 14*u
@@ -442,16 +465,27 @@ function LevelListScreen:draw_panel(L, up)
   end
   if #line > 0 then write(line, tf, x, L.roster_y, ink(INK.dim, up)) end
 
-  -- the points
+  -- the points free to spend, and the XP bar towards the next
   local nf = font('bold', 20*u)
   local mid = L.points_y + nf.h/2
-  local count = tostring(r.points)
-  local rest = ' of ' .. Prestige.level_points(level) .. ' points left'
+  local points = Prestige.points()
+  local count = tostring(points)
+  local rest = points == 1 and ' point' or ' points'
   UI.point_mark(x + 6*u, mid, 7*u, up)
   local px = x + 18*u
   graphics.gradient_circle(px + nf:get_text_width(count)/2, mid, nf.h*0.9, ink(INK.hot, 0.16*up), ink(INK.hot, 0))
   write(count, nf, px, L.points_y, ink(INK.hot, up))
   write(rest, tf, px + nf:get_text_width(count), mid - tf.h/2 + 1*u, ink(INK.dim, up))
+  local _, into, cost = Prestige.bars(Prestige.xp())
+  local label = math.floor(into) .. ' / ' .. math.floor(cost + 0.5) .. ' xp'
+  local barx = px + nf:get_text_width(count) + tf:get_text_width(rest) + 16*u
+  local barw = math.max(40*u, math.min(220*u, right - barx - tf:get_text_width(label) - 12*u))
+  local barh = 8*u
+  graphics.rectangle(barx + barw/2, mid, barw, barh, 3*u, 3*u, ink(INK.panel3, up))
+  local share = math.max(0, math.min(1, into / cost))
+  if share > 0 then graphics.rectangle(barx + barw*share/2, mid, barw*share, barh, 3*u, 3*u, ink(INK.point, up)) end
+  graphics.rectangle(barx + barw/2, mid, barw, barh, 3*u, 3*u, ink(INK.line2, up), math.max(1, u))
+  write(label, tf, barx + barw + 10*u, mid - tf.h/2 + 1*u, ink(INK.dim, up))
 
   -- Start level
   local bx, by, bw, bh = L.start_x, L.start_y, L.start_w, L.start_h
@@ -462,8 +496,11 @@ function LevelListScreen:draw_panel(L, up)
   write(L.start_label, sf, bx + bw/2, by + (bh - sf.h)/2, ink(INK.button_text, up), 'center')
   write('or press Enter', tf, bx + bw + 14*u, by + (bh - tf.h)/2, ink(INK.dimmer, up))
 
-  -- what it brings, what it asks, and what clearing it opens
+  -- what it pays, what it brings, what it asks, and what clearing it opens
   local lines = {}
+  local mult = string.format('%.2f', Prestige.xp_mult(level)):gsub('0$', ''):gsub('%.0$', '')
+  table.insert(lines, 'XP x' .. mult .. '. ' .. (Prestige.cleared(level) and 'First-clear bonus taken.'
+    or ('First clear: +' .. math.floor(Prestige.first_clear_xp(level) + 0.5) .. ' xp.')))
   local new = Prestige.level_new(level)
   if #new > 0 then
     local list = #new > 1 and (table.concat(new, ', ', 1, #new - 1) .. ' and ' .. new[#new]) or new[1]
@@ -573,7 +610,7 @@ end
 
 -- ---------------------------------------------------------------- getting here, and leaving
 -- Opens the level list: from the main menu, and whenever a run ends. With a
--- level, that level is selected with a fresh tree.
+-- level, that level is selected.
 function Go_To_Level_List(level)
   if Kill_All_Cards then Kill_All_Cards() end
   slow_amount = 1
@@ -594,8 +631,8 @@ local function go_to_run(run)
   Save_Run(run)
 end
 
--- "restart run": the run's level again, back on the level list with a
--- fresh tree. With no level, the run's own (or Prestige.default_level).
+-- "restart run": the run's level again, back on the level list (the tree
+-- as it is). With no level, the run's own (or Prestige.default_level).
 function Prestige_Start_Run(level)
   local current = Prestige.run
   if not level and current and current.level and not Prestige.is_debug(current.level) then level = current.level end

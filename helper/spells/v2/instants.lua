@@ -254,9 +254,9 @@ function Arcspread:init(args)
   self.duration = self.duration or 10
 
   self.grow = true
-  
-  
-  self.angle = math.random(2*math.pi)
+
+  -- a random start angle (math.random(2*math.pi) gave only six whole numbers)
+  self.angle = random:float(0, 2*math.pi)
 
   self:create_arcs()
   self:die()
@@ -265,6 +265,9 @@ end
 function Arcspread:create_arcs()
   for i = 1, self.numArcs do
     self.angle = self.angle + (2*math.pi / self.numArcs)
+    -- the `thickness` arcs of one band share what they have hit, so a troop
+    -- is hit once by a band, not once by each of its lines
+    local band_hits = {}
     for j = 0, self.thickness-1 do
       DamageArc{
         group = main.current.effects, 
@@ -280,6 +283,7 @@ function Arcspread:create_arcs()
         radius = self.radius - (j*4),
         duration = self.duration,
         grow = self.grow,
+        targets_hit = band_hits,
       }
     end
   end
@@ -317,9 +321,13 @@ function DamageArc:init(args)
   self.flash_duration = self.flash_duration or 0.3
   --memory
   self.elapsed = 0
-  self.targets_hit = {}
+  self.targets_hit = self.targets_hit or {}
 
   self.in_death_flash = false
+  -- the arena it was loosed in, and its wave: a wave's blast (spawn_epoch)
+  -- or the level ending takes it away (DamageArc:update)
+  self.arena = main.current and main.current.current_arena
+  self.epoch = self.arena and self.arena.spawn_epoch
 
   self.x, self.y = Helper.Geometry:move_point_radians(self.x, self.y, 
   self.angle + math.pi, self.radius / 2)
@@ -327,8 +335,18 @@ function DamageArc:init(args)
   self.t:after(self.duration, function() self:die() end)
 end
 
+-- whether the wave it was loosed in is over: a blast has gone off, or the
+-- level is cleared, lost or left
+function DamageArc:wave_over()
+  local a = self.arena
+  if not a then return false end
+  return a.spawn_epoch ~= self.epoch or a.dead or a.died or a.level_cleared or a.transitioning
+    or (main.current and main.current.current_arena ~= a)
+end
+
 function DamageArc:update(dt)
   self:update_game_object(dt)
+  if self:wave_over() then self:die(); return end
   
   if not self.in_death_flash then
     self:move(dt)

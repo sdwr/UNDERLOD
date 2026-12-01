@@ -85,11 +85,12 @@ enemy_attack_cooldowns = {
   ['spread'] = attack_cooldowns['fast'],
   -- Mortar: seconds between walking volleys (see mortar.lua fire_volley).
   ['mortar'] = 6.5,
-  -- Arcspread fires a 4-arc fan that blankets a wide area; at the old
-  -- 'medium' (1.5s) cadence it was overtuned — near-constant pressure with
-  -- little room to dodge between volleys. Pushed well past 'very-slow' to
-  -- ~5s so each fan reads as a discrete, dodgeable event.
-  ['arcspread'] = attack_cooldowns['very-slow'] + 1.0,
+  -- Arcspread fires a ring of 4 arc bands that grow at 40 px/s for 10 s.
+  -- At the old 'medium' (1.5s) it was near-constant pressure; at 5 s two
+  -- rings were in the air at once and it was too sparse to matter. Every
+  -- 3 s: about three rings in the air (10 / 3), each still a discrete,
+  -- dodgeable event (rings 120 px apart).
+  ['arcspread'] = 3.0,
   ['cleaver'] = attack_cooldowns['slow'],
   ['charger'] = attack_cooldowns['slow'],
   ['summoner'] = attack_cooldowns['slow'],
@@ -701,7 +702,8 @@ enemy_type_to_stats = {
     -- (Half that with PRESTIGE_SPECIAL_HP: 56 at L1, 1.6 Zerglings.)
     -- Full knockback immunity is set via `knockback_immune` in tank.lua's
     -- init_enemy (knockback_resistance caps at 0.8 so a flag is required).
-    ['tank'] = { dmg = 1, hp = 0.4, mvspd = 0.6 },
+    -- hp 0.55: 77 hp on level 1 (six arrows; it was 0.4: 56 hp, five)
+    ['tank'] = { dmg = 1, hp = 0.55, mvspd = 0.6 },
 
     -- Small archer: squishy ranged poke. special_enemy base scaled way down.
     ['small_archer'] = { dmg = 0.5, hp = 0.4, mvspd = 0.9 },
@@ -743,14 +745,23 @@ enemy_type_to_stats = {
     -- Splitter and pulse walker: the special base (140 HP at L1), 20 px/s.
     ['splitter'] = { hp = 1 },
     ['pulse_walker'] = { hp = 1 },
+    -- Sprayer: the special base hp, as the pulse walker (280 on level 15,
+    -- 315 on 17, 350 on 19), drifting at 0.8 of the special speed (17-18
+    -- px/s); its shots are 0.8 of its damage (enemies/regular/sprayer.lua).
+    ['sprayer'] = { hp = 1, mvspd = 0.8 },
     -- The minibosses (the miniboss class: MINIBOSS_HP 400, MINIBOSS_DAMAGE
     -- 20, MINIBOSS_MS 50, by the level's scale). The Great Mortar on level
     -- 5: 400 x 1.2 x 4.9 = 2352 hp, 14 px/s as the mortar, 22 a shell. The
     -- Great Pulse Walker on level 15: 400 x 2 x 7 = 5600 hp, 22.5 px/s, 39 a
     -- pulse (the walker: 26 x 0.9). (Both 30% less than they were made
     -- with: 7 and 10.)
-    ['great_mortar'] = { hp = 4.9, mvspd = 0.28 },
+    -- (hp cut a further 40%: 400 x 1.2 x 2.94 = 1411 and 400 x 2 x 4.2 = 3360)
+    ['great_mortar'] = { hp = 2.94, mvspd = 0.28 },
     ['great_pulse_walker'] = { hp = 7, mvspd = 0.45, dmg = 1.5 },
+    -- The Great Sprayer on level 15: 400 x 2 x 7 = 5600 hp, as the Great
+    -- Pulse Walker; 0.3 of the miniboss speed (16 px/s), its own damage (26:
+    -- 21 a shot).
+    ['great_sprayer'] = { hp = 4.2, mvspd = 0.3 },
     ['firewall_caster'] = {  },
 }
 

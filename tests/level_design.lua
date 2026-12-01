@@ -195,7 +195,28 @@ do
     and Level_Type_Count({spawn_director = {setpoints = {laser = 1}, crossing = {mode = 'chase'}}}) == 2
     and Level_Type_Count({spawn_director = {setpoints = {laser = 1, mortar = 1, small_archer = 1}}}) == 3, 'swarmers and packs count once')
   -- the second set is harder: each of its enemies is new at 11-15
-  for _, key in ipairs({'splitter', 'dart', 'sniper', 'roach', 'pulse_walker'}) do check(seen[key] >= 11 and seen[key] <= 15, key .. ' comes in at 11-15') end
+  for _, key in ipairs({'splitter', 'dart', 'arcspread', 'roach', 'sprayer'}) do check(seen[key] and seen[key] >= 11 and seen[key] <= 15, key .. ' comes in at 11-15') end
+  -- the pulse walker is out of the campaign (the sprayer took its place)
+  check(seen.pulse_walker == nil and seen.great_pulse_walker == nil, 'no level sends the pulse walker')
+  for level, cfg in pairs(LEVEL_SPAWN_POOLS) do
+    local d = cfg.spawn_director or {}
+    check(not (d.setpoints or {}).pulse_walker, 'level ' .. level .. ' does not name the pulse walker')
+  end
+  check(LEVEL_INTRODUCES[15][1] == 'sprayer' and #LEVEL_INTRODUCES[15] == 1, 'level 15 introduces the sprayer')
+  -- the sniper is out of the campaign (the arcspread took its place): no
+  -- level's setpoints, specials or pools name it, nor a benched design
+  check(seen.sniper == nil, 'no level sends the sniper')
+  local function names_sniper(cfg)
+    local d = cfg.spawn_director or {}
+    if (d.setpoints or {}).sniper then return true end
+    for _, t in ipairs(d.special_pool or cfg.special_pool or {}) do if t == 'sniper' then return true end end
+    for _, s in ipairs(cfg.specials or {}) do if s.type == 'sniper' then return true end end
+    return false
+  end
+  for level, cfg in pairs(LEVEL_SPAWN_POOLS) do check(not names_sniper(cfg), 'level ' .. level .. ' does not name the sniper') end
+  for name, cfg in pairs(BENCHED_LEVEL_POOLS) do check(not names_sniper(cfg), 'benched ' .. name .. ' does not name the sniper') end
+  check(LEVEL_INTRODUCES[13][1] == 'arcspread' and #LEVEL_INTRODUCES[13] == 1, 'level 13 introduces the arcspread')
+  check(Level_Type_Count(LEVEL_SPAWN_POOLS[18]) >= 3 and LEVEL_SPAWN_POOLS[18].spawn_director.setpoints.arcspread and LEVEL_SPAWN_POOLS[18].spawn_director.crossing, 'level 18: arcspreads, darts and packs, three types')
 end
 
 -- the benched levels: designs no level plays, kept and complete
@@ -245,13 +266,13 @@ local ROSTERS = {
   [9] = 'Swarmer,Small archer,Laser,Mortar',
   [11] = 'Swarmer,Splitter',
   [12] = 'Swarmer,Dart',
-  [13] = 'Tank,Sniper',
+  [13] = 'Tank,Arcspread',
   [14] = 'Tank,Roach',
-  [15] = 'Swarmer pack,Pulse walker',
+  [15] = 'Swarmer pack,Sprayer',
   [16] = 'Swarmer,Dart,Splitter',
-  [17] = 'Tank,Pulse walker,Roach',
-  [18] = 'Crossing pack,Dart,Sniper',
-  [19] = 'Swarmer,Mortar,Pulse walker,Roach',
+  [17] = 'Tank,Roach,Sprayer',
+  [18] = 'Crossing pack,Arcspread,Dart',
+  [19] = 'Swarmer,Mortar,Roach,Sprayer',
 }
 for _, level in ipairs(NON_BOSS) do
   local got = table.concat(Prestige.level_roster(level), ',')
@@ -277,7 +298,7 @@ do
   local stompy, dragon = boss_hp(10, 'stompy'), boss_hp(20, 'dragon')
   check(math.abs(stompy - 3528) < 1e-6, 'Stompy has 3528 hp, as before: ' .. stompy)
   check(math.abs(dragon - 9450) < 1e-6, 'the Dragon has 9450 hp (was 7350): ' .. dragon)
-  check(SCALED_BOSS_DAMAGE(10, 10) == 10 and SCALED_BOSS_DAMAGE(20, 10) == 10, 'their damage unscaled, as before')
+  check(math.abs(SCALED_BOSS_DAMAGE(10, 10) - 13) < 1e-9 and math.abs(SCALED_BOSS_DAMAGE(20, 10) - 13) < 1e-9, 'their damage: the authored 10 times PRESTIGE_ENEMY_DAMAGE (1.3), the same on both')
   check(SCALED_ENEMY_HP(10, 100) == 120 and math.abs(SCALED_ENEMY_HP(20, 100) - 200) < 1e-9, 'what they summon: x1.2 and x2 hp')
   check(SCALED_ENEMY_HP(30, 100) == 100 * 2.6 * 1.7, 'the debug arena as it was')
 end
@@ -305,18 +326,39 @@ check(enemy_numbers('tank', 1).cores == 5 and enemy_numbers('dart', 1).shots == 
 
 local report = {}
 -- the party's damage a second on a miniboss at the two miniboss levels,
--- with their points spent on one target. (Re-based on the tree as a web:
--- a bead is the first step out of the middle, one to three +5% beads stand
--- between two notables, and a level gives half as many points again as it
--- did. The trees before assumed a ring of beads round the outside, +20%
--- ring beads, and before that the +20% gate node.) The single-target nodes
--- are on the Focus side. Level 5, 6 points: the bead, Focus and Deep focus
--- (eight marks, 1.4 times once they are up), the two beads past Focus and
--- Precision (1.2 on average), three +5% beads in all: 99 x 1.4 x 1.15 x
--- 1.2. Level 15, 12 points: those six, the bead on to Giant slayer (1.25),
--- the bead on to Repeat (a second arrow one time in five: 1.2), and the
--- two damage beads on the diagonal beside Focus, seven +5% beads in all:
--- 99 x 1.4 x 1.2 x 1.25 x 1.2 x 1.35.
+-- with the points a player has there spent on one target. (Re-based on the
+-- points earned as XP: there are no points by level any more. The points
+-- are those of the three-tries pace the XP is tuned to (prestige.lua): a
+-- player who needed three tries at every level before, and is on the
+-- third, clearing try here after two lost ones that picked up half the
+-- level's cores before its miniboss. Worked out below: 5 points on level
+-- 5, 10 on level 15. The trees before assumed 6 and 12 points by level.)
+-- The single-target nodes are on the Focus side. Level 5, 5 points: the
+-- bead, Focus and Deep focus (eight marks, 1.4 times once they are up) and
+-- the two beads past Focus, three +5% beads: 99 x 1.4 x 1.15 (Precision
+-- would be the sixth). Level 15, 10 points: those five, Precision (1.2 on
+-- average), the bead on to Giant slayer (1.25) and the bead on to Repeat (a
+-- second arrow one time in five: 1.2), five +5% beads in all: 99 x 1.4 x
+-- 1.2 x 1.25 x 1.2 x 1.25.
+-- the cores of a level's waves that are not its miniboss's (a lost try
+-- picks up half of them)
+local function wave_cores(l)
+  local n = 0
+  for wave = 1, Prestige.level_waves(l) do
+    if not Prestige.miniboss(l, wave) then n = n + (Prestige.wave_quota(l, wave) or 0) end
+  end
+  return n
+end
+local function three_tries_points(level)
+  local xp = 0
+  for place = 1, Prestige.level_index(level) - 1 do
+    local l = PRESTIGE_LEVELS[place]
+    xp = xp + Prestige.clean_clear_xp(l) + 2 * (wave_cores(l) / 2) * Prestige.xp_mult(l)
+  end
+  -- and the two lost tries at this level
+  xp = xp + 2 * (wave_cores(level) / 2) * Prestige.xp_mult(level)
+  return (Prestige.bars(xp))
+end
 local F = PRESTIGE_FOCUS
 local MARKS = 1 + F.per_stack * (F.stacks + F.deep_stacks)
 local CRIT = 1 + PRESTIGE_SET_PIECES.crit.amounts[1]
@@ -324,21 +366,25 @@ local GIANT = 1 + PRESTIGE_GIANT.damage
 local REPEAT = 1 + PRESTIGE_SET_PIECES['repeat'].amounts[1]
 local BEAD = PRESTIGE_FILLER.damage
 MINIBOSS_BUILD_DPS = {
-  [5] = {points = 6, dps = 99 * MARKS * (1 + 3 * BEAD) * CRIT},
-  [15] = {points = 12, dps = 99 * MARKS * CRIT * GIANT * REPEAT * (1 + 7 * BEAD)},
+  [5] = {points = 5, dps = 99 * MARKS * (1 + 3 * BEAD)},
+  [15] = {points = 10, dps = 99 * MARKS * CRIT * GIANT * REPEAT * (1 + 5 * BEAD)},
 }
-check(math.abs(MINIBOSS_BUILD_DPS[5].dps - 99 * 1.4 * 1.15 * 1.2) < 1e-9 and math.abs(MINIBOSS_BUILD_DPS[15].dps - 99 * 1.4 * 1.2 * 1.25 * 1.2 * 1.35) < 1e-9, 'the Focus builds: 1.4 x 1.15 x 1.2, and 1.4 x 1.2 x 1.25 x 1.2 x 1.35')
+check(three_tries_points(5) == 5 and three_tries_points(15) == 10, 'three tries a level: 5 points on level 5, 10 on level 15 (' .. three_tries_points(5) .. ', ' .. three_tries_points(15) .. ')')
+check(math.abs(MINIBOSS_BUILD_DPS[5].dps - 99 * 1.4 * 1.15) < 1e-9 and math.abs(MINIBOSS_BUILD_DPS[15].dps - 99 * 1.4 * 1.2 * 1.25 * 1.2 * 1.25) < 1e-9, 'the Focus builds: 1.4 x 1.15, and 1.4 x 1.2 x 1.25 x 1.2 x 1.25')
 do
-  -- the level-15 build is twelve nodes that can be held together
-  local r = Prestige.new_run(15)
-  local ok = r.points == 12
-  for _, id in ipairs{'focus_b0', 'focus', 'focus_deep', 'focus_b1', 'focus_b2', 'precision', 'out_n_ne', 'giant', 'out_nw_n', 'repeat', 'in_ne', 'ne_1'} do ok = ok and Prestige.buy(id) end
-  check(ok and r.points == 0 and math.abs(Prestige.filler_total('damage') - 7 * BEAD) < 1e-9, 'the level-15 build fits its twelve points')
-  r = Prestige.new_run(5)
-  ok = r.points == 6
-  for _, id in ipairs{'focus_b0', 'focus', 'focus_deep', 'focus_b1', 'focus_b2', 'precision'} do ok = ok and Prestige.buy(id) end
-  check(ok and r.points == 0 and math.abs(Prestige.filler_total('damage') - 3 * BEAD) < 1e-9, 'and the level-5 build its six')
-  Prestige.end_run()
+  -- the builds are nodes that can be held together with those points
+  local function try(points, ids)
+    state.prestige = nil
+    local xp = 0
+    for i = 1, points do xp = xp + Prestige.bar_cost(i) end
+    Prestige.progress().xp = xp
+    local ok = Prestige.points() == points
+    for _, id in ipairs(ids) do ok = ok and Prestige.buy(id) end
+    return ok and Prestige.points() == 0
+  end
+  check(try(10, {'focus_b0', 'focus', 'focus_deep', 'focus_b1', 'focus_b2', 'precision', 'out_n_ne', 'giant', 'out_nw_n', 'repeat'}) and math.abs(Prestige.filler_total('damage') - 5 * BEAD) < 1e-9, 'the level-15 build fits its ten points')
+  check(try(5, {'focus_b0', 'focus', 'focus_deep', 'focus_b1', 'focus_b2'}) and math.abs(Prestige.filler_total('damage') - 3 * BEAD) < 1e-9, 'and the level-5 build its five')
+  state.prestige = nil
 end
 do
   -- every miniboss is big to Giant slayer (the arena's position put back after)
@@ -394,19 +440,29 @@ for _, level in ipairs(NON_BOSS) do
       local hp = SCALED_ENEMY_HP(level, MINIBOSS_HP) * enemy_type_to_stats[miniboss.type].hp
       local ehp = hp * 1.25
       local build = MINIBOSS_BUILD_DPS[level]
-      report[#report + 1] = string.format('level %2d (place %d) wave %d: %-34s kill the %s: %5.0f hp, %5.0f effective (%3.0f s at %d dps; %3.0f s at %.0f dps with %d points)',
-        level, Prestige.level_number(level), wave, table.concat(line, ', '), miniboss.name, hp, ehp, ehp / DPS, DPS, ehp / build.dps, build.dps, build.points)
+      report[#report + 1] = string.format('level %2d wave %d: %-34s kill the %s: %5.0f hp, %5.0f effective (%3.0f s at %d dps; %3.0f s at %.0f dps with %d points)',
+        level, wave, table.concat(line, ', '), miniboss.name, hp, ehp, ehp / DPS, DPS, ehp / build.dps, build.dps, build.points)
       miniboss_seconds[level] = ehp / build.dps
     end
     -- killed in the same mix as the field
     local mixes = quota and quota / cores
-    if quota then report[#report + 1] = string.format('level %2d (place %d) wave %d: %-34s quota %2d = %4.1f kills, %5.0f hp (%3.0f s at %d dps; %4.1f s by shots)',
-      level, Prestige.level_number(level), wave, table.concat(line, ', '), quota, mixes * kills, mixes * ehp, mixes * ehp / DPS, DPS, mixes * shots / VOLLEYS) end
+    if quota then report[#report + 1] = string.format('level %2d wave %d: %-34s quota %2d = %4.1f kills, %5.0f hp (%3.0f s at %d dps; %4.1f s by shots)',
+      level, wave, table.concat(line, ', '), quota, mixes * kills, mixes * ehp, mixes * ehp / DPS, DPS, mixes * shots / VOLLEYS) end
     if wave == 1 then
       check(mixes * ehp / DPS >= 4 and mixes * ehp / DPS <= 75, 'level ' .. level .. ' wave 1 takes a sane time: ' .. mixes * ehp / DPS)
     end
   end
 end
+-- a level's cores (the XP arithmetic) are its quotas and its miniboss's
+for _, level in ipairs(NON_BOSS) do
+  local sum = 0
+  for wave = 1, Prestige.level_waves(level) do
+    sum = sum + (Prestige.wave_quota(level, wave) or 0)
+    if Prestige.miniboss(level, wave) then sum = sum + Prestige.miniboss_cores(level) end
+  end
+  check(Prestige.level_cores(level) == sum, 'level ' .. level .. ' pays its quotas\' cores: ' .. sum)
+end
+check(Prestige.wave_quota(10, 1) == nil and Prestige.wave_quota(20, 1) == nil and Prestige.wave_quota(30, 1) == nil, 'no quota on a boss level or in the debug arena')
 
 -- the miniboss waves: levels 5 and 15, their last wave, a bigger version
 -- of what each level introduces
@@ -414,8 +470,8 @@ do
   local n = 0
   for _ in pairs(PRESTIGE_MINIBOSS_WAVES) do n = n + 1 end
   check(n == 2 and PRESTIGE_MINIBOSS_WAVES[5].wave == 3 and PRESTIGE_MINIBOSS_WAVES[5].type == 'great_mortar'
-    and PRESTIGE_MINIBOSS_WAVES[15].wave == 3 and PRESTIGE_MINIBOSS_WAVES[15].type == 'great_pulse_walker', 'Great Mortar on 5, Great Pulse Walker on 15, on wave 3')
-  check(LEVEL_INTRODUCES[5][1] == 'mortar' and LEVEL_INTRODUCES[15][1] == 'pulse_walker', 'each the level\'s new enemy, made great')
+    and PRESTIGE_MINIBOSS_WAVES[15].wave == 3 and PRESTIGE_MINIBOSS_WAVES[15].type == 'great_sprayer' and PRESTIGE_MINIBOSS_WAVES[15].name == 'Great Sprayer', 'Great Mortar on 5, Great Sprayer on 15, on wave 3')
+  check(LEVEL_INTRODUCES[5][1] == 'mortar' and LEVEL_INTRODUCES[15][1] == 'sprayer', 'each the level\'s new enemy, made great')
   for level, m in pairs(PRESTIGE_MINIBOSS_WAVES) do
     check(m.wave == Prestige.level_waves(level) and not Prestige.is_boss(level), 'the last wave of an ordinary level')
     check(Prestige.wave_quota(level, m.wave) == nil and Prestige.wave_quota(level, 1) == 20 and Prestige.miniboss(level, 1) == nil and Prestige.miniboss(level, m.wave) == m, 'no quota on the miniboss wave; the others as ever')
@@ -431,15 +487,16 @@ do
 end
 
 -- the minibosses' kills: with a fifth of the arrows going to the three
--- escorting swarmers, 15-30 s of shooting on level 5 and 20-35 s on 15
--- (their hp was cut by 30%: they were 25-40 s and 35-50 s)
+-- escorting swarmers, 8-20 s of shooting on level 5 and 10-25 s on 15
+-- (their hp was cut by 30% and then by 40%: they were 25-40 s and 35-50 s)
 do
   check(miniboss_seconds[5] and miniboss_seconds[15], 'both miniboss waves are worked out')
   local a, b = miniboss_seconds[5] / 0.8, miniboss_seconds[15] / 0.8
-  check(a >= 15 and a <= 30, 'the Great Mortar takes ' .. a .. ' s with its escort about')
-  check(b >= 20 and b <= 35, 'the Great Pulse Walker takes ' .. b .. ' s with its escort about')
-  check(math.abs(SCALED_ENEMY_HP(5, MINIBOSS_HP) * enemy_type_to_stats.great_mortar.hp - 2352) < 1e-6 and math.abs(SCALED_ENEMY_HP(15, MINIBOSS_HP) * enemy_type_to_stats.great_pulse_walker.hp - 5600) < 1e-6, 'their hp: 2352 and 5600 (30% less than 3360 and 8000)')
-  check(math.abs(SCALED_ENEMY_DAMAGE(5, MINIBOSS_DAMAGE) - 22) < 1e-9 and math.abs(SCALED_ENEMY_DAMAGE(15, MINIBOSS_DAMAGE) * enemy_type_to_stats.great_pulse_walker.dmg - 39) < 1e-9, 'their damage: 22 a shell, 39 a pulse')
+  check(a >= 8 and a <= 20, 'the Great Mortar takes ' .. a .. ' s with its escort about')
+  check(b >= 10 and b <= 25, 'the Great Sprayer takes ' .. b .. ' s with its escort about')
+  check(math.abs(SCALED_ENEMY_HP(5, MINIBOSS_HP) * enemy_type_to_stats.great_mortar.hp - 1411.2) < 1e-6 and math.abs(SCALED_ENEMY_HP(15, MINIBOSS_HP) * enemy_type_to_stats.great_sprayer.hp - 3360) < 1e-6, 'their hp: 1411 and 3360')
+  check(math.abs(SCALED_ENEMY_DAMAGE(5, MINIBOSS_DAMAGE) - 22 * 1.3) < 1e-9 and math.abs(SCALED_ENEMY_DAMAGE(15, MINIBOSS_DAMAGE) * (enemy_type_to_stats.great_sprayer.dmg or 1) * 0.8 - 20.8 * 1.3) < 1e-9, 'their damage: 28.6 a shell, 27 a shot (x1.3)')
+  check(enemy_type_to_stats.sprayer.hp == enemy_type_to_stats.pulse_walker.hp, 'the sprayer has the pulse walker\'s hp')
 end
 
 -- crossing packs: config, entry, heading, formation, size, cap
@@ -661,6 +718,15 @@ do
   check(p and not ok and p.x >= R.margin and p.x <= gw - R.margin, 'nothing fits: the best spot there is, still inside')
   local p2, ok2 = Emerge_Point(gw, gh, {}, {}, {}, rand)
   check(p2 and ok2, 'an empty arena always fits')
+  -- crowded with enemies coming up but room away from the troops: the troop
+  -- rule wins (the later levels' extra enemies can fill the spacing rule)
+  local crowded = {}
+  for x = 40, gw - 40, 30 do for y = 40, gh - 40, 30 do crowded[#crowded + 1] = {x = x, y = y} end end
+  for _ = 1, 50 do
+    local p3, ok3 = Emerge_Point(gw, gh, troops, crowded, {}, rand)
+    check(not ok3, 'the spacing cannot be met')
+    for _, t in ipairs(troops) do check(math.distance(p3.x, p3.y, t.x, t.y) >= R.min_troop, 'but the spot is still clear of every troop') end
+  end
 end
 
 -- the ported enemies, loaded under stubs
@@ -749,8 +815,94 @@ do
   check(#hits >= 3 and hits[1].r == 85 and hits[1].dmg == 39, 'then its pulse, the whole of its damage')
   rings, hits = pulses(pw, 10)
   check(#rings == 3 and rings[1].r == PULSE_WALKER_RADIUS and rings[1].duration == PULSE_WALKER_TELEGRAPH and math.abs(hits[1].dmg - 26 * 0.9) < 1e-9, 'the pulse walker keeps its own pulse (' .. #rings .. ' in 10 s)')
+  -- the sprayer: one shot every SPRAYER_INTERVAL at a random angle, straight,
+  -- 0.8 of its damage; none dead, stunned or before it has settled
+  do
+    local shots = {}
+    EnemyProjectile = function(args) shots[#shots + 1] = args end
+    Helper.Time = {time = 0}
+    unit_states = {stunned = 'stunned', frozen = 'frozen', idle = 'idle'}
+    local seed = 7
+    local real_float = random.float
+    random.float = function(_, lo, hi) seed = (seed * 1103515245 + 12345) % 2147483648; return lo + (hi - lo) * seed / 2147483648 end
+    yellow, white = {[0] = c, [3] = c}, {[0] = c}
+    dofile('enemies/regular/sprayer.lua')
+    dofile('enemies/miniboss/great_sprayer.lua')
+    local function run(u, seconds)
+      shots = {}
+      for _ = 1, math.floor(seconds * 100 + 0.5) do Helper.Time.time = Helper.Time.time + 0.01; u.t:update(0.01) end
+      return shots
+    end
+    local s = make_variant('sprayer', {size = 'special', level = 15, dmg = 26})
+    s.class = 'special_enemy'
+    check(SPRAYER_INTERVAL == 0.35 and SPRAYER_SPEED == 65 and SPRAYER_SHOT_W == 8 and SPRAYER_SHOT_H == 4 and SPRAYER_DAMAGE == 0.8 and SPRAYER_RANGE == 300, 'the sprayer\'s numbers: every 0.35 s, 65 px/s, 8 x 4, 0.8 of its damage, 300 px')
+    local fired = run(s, 10)
+    check(#fired >= 27 and #fired <= 29, 'it fires every 0.35 s, never stopping: ' .. #fired .. ' in 10 s')
+    local f = fired[1]
+    check(math.abs(f.damage - 26 * 0.8) < 1e-9 and f.v == 65 and f.width == 8 and f.height == 4 and f.max_distance == 300 and f.unit == s and f.x == s.x and f.y == s.y, 'a shot: 20.8 on level 15, straight from where it stands')
+    -- a few hundred shots spread over the whole circle
+    local octants = {}
+    for _, shot in ipairs(run(s, 120)) do
+      local o = math.floor(shot.r / (math.pi / 4)) % 8 + 1
+      octants[o] = (octants[o] or 0) + 1
+    end
+    for o = 1, 8 do check((octants[o] or 0) >= 20, 'every eighth of the circle gets shots: ' .. o .. ': ' .. tostring(octants[o])) end
+    s.state = 'stunned'
+    check(#run(s, 2) == 0, 'none while stunned')
+    s.state = 'frozen'
+    check(#run(s, 2) == 0, 'or frozen')
+    s.state = 'idle'
+    s.silenced = true
+    check(#run(s, 2) == 0, 'or silenced')
+    s.silenced = nil
+    check(#run(s, 2) >= 5, 'and it starts again')
+    s.dead = true
+    check(#run(s, 2) == 0, 'none once dead')
+    -- one that came up on the stage holds its fire EMERGE_SETTLE
+    EMERGE_SETTLE = EMERGE_SETTLE or 1
+    local e = make_variant('sprayer', {size = 'special', level = 15, dmg = 26, emerged = true})
+    local early = run(e, EMERGE_SETTLE - 0.05)
+    check(#early == 0 and #run(e, 1) >= 2, 'one that came up holds its fire for ' .. EMERGE_SETTLE .. ' s, then sprays')
+    -- the Great Sprayer: two shots a tick, larger
+    local g = make_variant('great_sprayer', {level = 15, dmg = 26})
+    check(g.class == 'miniboss' and g.miniboss_name == 'Great Sprayer' and g.outline_color, 'the Great Sprayer loads')
+    local gs = run(g, 10)
+    check(#gs >= 54 and #gs <= 58 and gs[1].width == 12 and gs[1].height == 6 and math.abs(gs[1].damage - 26 * 0.8) < 1e-9, 'two streams of larger shots: ' .. #gs .. ' in 10 s')
+    check(gs[1].r ~= gs[2].r, 'each at its own angle')
+    -- its marker can draw it rising: the body reads only x and y
+    local drawn = 0
+    graphics = graphics or {}
+    local real_circle, real_line = graphics.circle, graphics.rectangle
+    graphics.circle = function(x, y, r, col) assert(type(x) == 'number' and type(r) == 'number'); drawn = drawn + 1 end
+    graphics.rectangle = function(x, y, w, h, rx, ry, col, lw) assert(type(w) == 'number' and type(h) == 'number'); drawn = drawn + 1 end
+    enemy_to_class.sprayer.draw_body({x = 50, y = 60}, c)
+    enemy_to_class.sprayer.draw_body({x = 50, y = 60}, c, 2, 1)
+    check(drawn == 6, 'its body draws from x and y alone (a marker can rise it)')
+    graphics.circle, graphics.rectangle = real_circle, real_line
+    random.float = real_float
+    -- its shots go with their wave: a blast, the level's end, leaving
+    local src = read('enemies/regular/shooter.lua')
+    local a = src:find('function Enemy_Projectile_Wave_Over', 1, true)
+    local b = src:find('function EnemyProjectile:update', 1, true)
+    check(a and b and src:find('if Enemy_Projectile_Wave_Over(self) then self.dead = true; return end', b, true), 'the enemy projectile asks whether its wave is over every frame')
+    assert(loadstring(src:sub(a, b - 1)))()
+    local arena = {spawn_epoch = 3}
+    main.current.current_arena = arena
+    local p = {arena = arena, epoch = 3}
+    check(Enemy_Projectile_Wave_Over(p) == false, 'a shot in its wave flies on')
+    arena.spawn_epoch = 4
+    check(Enemy_Projectile_Wave_Over(p), 'a blast takes it away')
+    arena.spawn_epoch = 3; arena.level_cleared = true
+    check(Enemy_Projectile_Wave_Over(p), 'so does the level\'s end')
+    arena.level_cleared = nil; arena.died = true
+    check(Enemy_Projectile_Wave_Over(p), 'and the party falling')
+    arena.died = nil; main.current.current_arena = {}
+    check(Enemy_Projectile_Wave_Over(p), 'and the arena being left')
+    check(Enemy_Projectile_Wave_Over({}) == false, 'one fired outside an arena flies on')
+    main.current.current_arena = nil
+  end
   -- registered as the game loads them
-  for _, t in ipairs({'great_mortar', 'great_pulse_walker'}) do
+  for _, t in ipairs({'great_mortar', 'great_pulse_walker', 'great_sprayer'}) do
     check(includes:find("require 'enemies/miniboss/" .. t .. "'", 1, true) and includes:find("require 'enemies/miniboss/variant'", 1, true), t .. ' is required')
     check(includes:find("require 'enemies/miniboss/variant'", 1, true) > includes:find("require 'enemies/regular/pulse_walker'", 1, true), 'after the enemies it is made from')
     check(enemy_type_to_stats[t] and round_power(t) and sizes_block:find("['" .. t .. "'] = 'miniboss'", 1, true) and read('enemies/enemy_utils.lua'):find('miniboss = {x = 34, y = 34}', 1, true), t .. ' has stats, a round power and the miniboss size')
@@ -763,7 +915,7 @@ do
   local l = make('laser', {body = {setType = function(self, kind) self.kind = kind end}})
   local data = l.attack_options[1].spelldata
   check(l.attack_options[1].spellclass == Laser_Spell and data.charge_duration == 2 and data.lock_last_duration == 1.5
-    and data.fire_duration == 0.8 and data.face_beam and data.damage_troops and l.draw_body, 'the laser loads')
+    and data.fire_duration == 0.35 and data.face_beam and data.damage_troops and l.draw_body, 'the laser loads')
   -- it stands where it rose: a static body, knockback-immune, held in
   -- place, never moving, firing whenever the beam is ready
   check(l.body.kind == 'static' and l.knockback_immune and l.holds_position and l.movement_options[1] == MOVEMENT_TYPE_NONE and MOVEMENT_TYPE_NONE, 'a laser is static')
@@ -771,8 +923,8 @@ do
   local kind, what = l:custom_action_selector({attack}, {MOVEMENT_TYPE_SEEK})
   check(kind == 'attack' and what == attack, 'it fires when ready')
   check(l:custom_action_selector({}, {MOVEMENT_TYPE_SEEK}) == 'retry', 'and otherwise waits, never moves')
-  check(Enemy_Spawn_Style('laser') == 'emerge' and Enemy_Spawn_Style('tank') == nil, 'it comes up out of the ground')
-  check(Enemy_Spawn_Delay('laser') == EMERGE_TELEGRAPH + EMERGE_RISE and Enemy_Spawn_Delay('tank') == WAVE_SPAWN_WARNING_TIME, 'after its telegraph and rise')
+  check(Enemy_Spawn_Style('laser') == 'emerge' and Enemy_Spawn_Style('tank') == 'emerge' and Enemy_Spawn_Style('swarmer') == nil, 'it comes up out of the ground, as the tank does; swarmers walk in')
+  check(Enemy_Spawn_Delay('laser') == EMERGE_TELEGRAPH + EMERGE_RISE and Enemy_Spawn_Delay('swarmer') == WAVE_SPAWN_WARNING_TIME, 'after its telegraph and rise')
   -- knockback does nothing to it (Helper.Unit's enemy knockback, as written)
   local src = read('helper/helper_unit.lua')
   local a = src:find('function Helper.Unit:apply_knockback_enemy', 1, true)
@@ -842,6 +994,126 @@ do
   d.die = function(self) self.died = true end
   d:explode()
   check(d.died and d.no_core_drop and d.exploded, 'an exploding dart drops no cores')
+
+  -- the arcspread: four bands of arcs in a ring, a random start angle, each
+  -- band hitting a troop once; arcs go with the wave that loosed them
+  do
+    local src = read('helper/spells/v2/instants.lua')
+    local a = src:find('Arcspread = Object:extend()', 1, true)
+    local b = src:find('Avalanche = Object:extend()', 1, true)
+    check(a and b, 'the arcspread spell is found')
+    check(enemy_attack_cooldowns.arcspread == 3 and enemy_cast_times.arcspread == cast_times['instant'], 'an arcspread looses a ring every 3 s: with 10 s a ring, about three in the air')
+    GameObject = {init_game_object = function(self, args)
+      for k, v in pairs(args or {}) do self[k] = v end
+      self.t = Trigger()
+      self.spring = {x = 1}
+    end, update_game_object = function(self, dt) self.t:update(dt) end}
+    Physics = {}
+    get_dmg_value = function(v) if type(v) == 'function' then return v() end return v end
+    Helper.Geometry = {
+      move_point_radians = function(_, x, y, r, d) return x + math.cos(r) * d, y + math.sin(r) * d end,
+      move_point = function(_, x, y, r, d) return x + math.cos(r) * d, y + math.sin(r) * d end,
+    }
+    local hits_by = {}
+    local troop = {x = 0, y = 0, hit = function(self, dmg, from) hits_by[#hits_by + 1] = dmg end}
+    Line = function(...) return {...} end
+    local arena = {spawn_epoch = 4}
+    main.current.current_arena = arena
+    main.current.main = {get_objects_in_shape = function(_, shape, classes, exclude)
+      for _, t in ipairs(exclude or {}) do if t == troop then return {} end end
+      return {troop}
+    end}
+    main.current.effects = {}
+    dot1 = {play = function() end}
+    white = {[0] = {clone = function(self) return self end}}
+    local made = {}
+    local uid = 1000
+    random = {float = function(_, lo, hi) return lo + (hi - lo) * 0.37 end, int = function(_, lo) return lo end, uid = function() uid = uid + 1; return uid end}
+    assert(loadstring(src:sub(a, b - 1)))()
+    local real_arc = DamageArc
+    DamageArc = function(args) local o = setmetatable({}, {__index = real_arc}); real_arc.init(o, args); made[#made + 1] = o; return o end
+    local spell = setmetatable({}, {__index = Arcspread})
+    Arcspread.init(spell, {x = 0, y = 0, unit = {}, color = c, damage = function() return 26 end, pierce = 0, thickness = 2, numArcs = 4, speed = 40})
+    check(#made == 8 and spell.dead, 'four bands of two arcs, the spell gone at once')
+    check(math.abs(made[1].angle - (2 * math.pi * 0.37 + math.pi / 2)) < 1e-9, 'from a random start angle, a quarter-turn apart')
+    check(made[1].targets_hit == made[2].targets_hit and made[1].targets_hit ~= made[3].targets_hit, 'the two arcs of a band share their hits')
+    check(made[1].speed == 40 and made[1].duration == 10 and made[1].damage == 26 and made[1].grow, 'growing at 40 px/s for 10 s, 26 a hit')
+    made[1]:update(0.1)
+    made[2]:update(0.1)
+    check(#hits_by == 1 and hits_by[1] == 26, 'a band hits a troop once: ' .. #hits_by)
+    arena.spawn_epoch = 5
+    made[5]:update(0.1)
+    check(made[5].dead, 'a wave\'s blast takes its arcs away')
+    arena.spawn_epoch = 4
+    arena.level_cleared = true
+    made[7]:update(0.1)
+    check(made[7].dead, 'and so does the level ending')
+    DamageArc = real_arc
+  end
+
+  -- every type the levels send that comes up on the stage: its marker can
+  -- be made, updated through the telegraph and the rise, and drawn, with the
+  -- type's real functions loaded and every draw call checked
+  do
+    enemy_type_to_size = assert(loadstring('return ' .. sizes_block))()
+    local saved_shape = Set_Enemy_Shape
+    dofile('enemies/enemy_utils.lua')
+    Set_Enemy_Shape = saved_shape
+    local emerging = {}
+    for _, pools in ipairs({LEVEL_SPAWN_POOLS, BENCHED_LEVEL_POOLS}) do
+      for _, cfg in pairs(pools) do
+        for t in pairs(Level_Uses(cfg)) do
+          if not LEVEL_SWARM_FORMS[t] and Enemy_Spawn_Style(t) == 'emerge' then emerging[t] = true end
+        end
+      end
+    end
+    check(emerging.arcspread and emerging.mortar and emerging.dart and emerging.laser and emerging.sprayer and not emerging.pulse_walker and emerging.tank and not emerging.swarmer, 'the specials and the tank come up on the stage (the sprayer too); swarmers do not')
+    local function num(v, what) assert(type(v) == 'number' and v == v, 'bad ' .. what .. ': ' .. tostring(v)) end
+    local function col(c, what) assert(type(c) == 'table', 'bad colour for ' .. what) end
+    local calls = 0
+    graphics = {
+      push = function(x, y, r, sx, sy) num(x, 'push x'); num(y, 'push y'); num(sx or 1, 'push scale') end,
+      pop = function() end,
+      polygon = function(v, c) for _, n in ipairs(v) do num(n, 'polygon') end; col(c, 'polygon'); calls = calls + 1 end,
+      rectangle = function(x, y, w, h, rx, ry, c) num(x, 'rect x'); num(w, 'rect w'); num(h, 'rect h'); col(c, 'rect'); calls = calls + 1 end,
+      circle = function(x, y, r, c) num(x, 'circle x'); num(r, 'circle r'); col(c, 'circle'); calls = calls + 1 end,
+      gradient_circle = function(x, y, r, a, b) num(r, 'glow r'); col(a, 'glow'); col(b, 'glow'); calls = calls + 1 end,
+    }
+    bg = bg or {}
+    bg[0] = bg[0] or {r = 0, g = 0, b = 0, a = 1}
+    EmergeMarker.init_game_object = GameObject.init_game_object
+    EmergeMarker.update_game_object = GameObject.update_game_object
+    local arena = {spawn_epoch = 1, effects = {}, spawn_manager = {pending_spawns = 1}, emerging = {}}
+    local made_enemy
+    Spawn_Enemy = function(a, t, p, _, _, extra) made_enemy = {type = t, x = p.x, y = p.y, extra = extra, attack_cooldown_timer = 0,
+      set_attack_cooldown_timer = function(self, v) self.attack_cooldown_timer = v end}; return made_enemy end
+    HitParticle = function() end
+    earth2 = nil
+    local color = {r = 0.4, g = 0.6, b = 1, a = 1, clone = function(self) return {r = self.r, g = self.g, b = self.b, a = self.a, clone = self.clone} end}
+    local n = 0
+    for t in pairs(emerging) do
+      if not enemy_to_class[t] then dofile('enemies/regular/' .. t .. '.lua') end
+      check(enemy_to_class[t], t .. ' is loaded')
+      local m = EmergeMarker{group = {}, arena = arena, x = 200, y = 100, r = 0.5, enemy_type = t, epoch = 1, color = color}
+      check(m.rs == Emerge_Radius(t) and m.rs >= 10, t .. ': a telegraph of its size (' .. m.rs .. ')')
+      check(m.draw_body ~= nil, t .. ': something to rise')
+      local steps = 0
+      made_enemy = nil
+      while not m.dead and steps < 200 do
+        m:update(0.05)
+        m:draw_ground()
+        m:draw()
+        steps = steps + 1
+      end
+      check(m.dead and made_enemy and made_enemy.type == t and made_enemy.extra.emerged, t .. ': the marker draws, rises and makes the enemy')
+      check(made_enemy.attack_cooldown_timer >= EMERGE_SETTLE, t .. ': which waits before its first attack')
+      arena.spawn_manager.pending_spawns = 1
+      n = n + 1
+    end
+    check(n >= 10 and calls > 0, n .. ' types make their markers')
+    check(Emerge_Radius('pulsar') > Emerge_Radius('mortar') and Emerge_Radius('mortar') > Emerge_Radius('small_archer'), 'a telegraph is the size of its enemy')
+    check(Enemy_Spawn_Style('great_mortar') == nil and Enemy_Spawn_Style('great_pulse_walker') == nil, 'the minibosses keep their own arrival')
+  end
 end
 
 for _, line in ipairs(report) do print(line) end

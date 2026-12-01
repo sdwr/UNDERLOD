@@ -1,8 +1,8 @@
 -- Core particles and the end-of-wave blast.
 -- A killed enemy drops core particles; a troop that walks near pulls them in
 -- and collects them, and the wave ends once its quota is collected
--- (SpawnManager:quota_met). Cores are only the wave's objective: nothing is
--- kept or saved. The rules (how many, which troop, when collected, the
+-- (SpawnManager:quota_met). Each core collected also pays XP to the save
+-- (Prestige.core_collected: in memory; it is written at the wave's end). The rules (how many, which troop, when collected, the
 -- pitch) are plain functions in prestige.lua; these are the arena objects.
 
 local core_fill, core_edge
@@ -18,12 +18,17 @@ end
 local CORE_SOUND_COOLDOWN = 0.07
 local last_core_sound = -1
 
-local function play_pickup_sound(pitch)
+local function play_pickup_sound(pitch, volume, bright)
   local now = love and love.timer and love.timer.getTime() or 0
   if now - last_core_sound < CORE_SOUND_COOLDOWN then return end
   last_core_sound = now
   if gold2 then
-    gold2:play{pitch = (pitch or 1.25) * random:float(0.98, 1.02), volume = 0.18}
+    pitch = (pitch or 1.25) * random:float(0.98, 1.02)
+    gold2:play{pitch = pitch, volume = volume or 0.18}
+    -- the bright copy: the same sound higher up, coming in near the quota
+    if bright and bright > 0.01 then
+      gold2:play{pitch = pitch * PRESTIGE_PICKUP_BRIGHT.pitch, volume = bright}
+    end
   end
 end
 
@@ -124,7 +129,16 @@ function CoreParticle:update(dt)
   end
 end
 
--- counts towards the wave's quota
+-- A short '+1 point' over the party when a core fills an XP bar.
+local function point_notice(arena, x, y, points)
+  if not (Text2 and arena and arena.effects and arena.t) then return end
+  local text = Text2{group = arena.effects, x = x, y = y - 12, lines = {
+    {text = '[yellow]+' .. points .. (points == 1 and ' point' or ' points'), font = pixul_font, alignment = 'center'},
+  }}
+  arena.t:after(1.2, function() text.dead = true end)
+end
+
+-- counts towards the wave's quota, and pays its XP
 function CoreParticle:collect()
   if self.dead then return end
   self.dead = true
@@ -133,7 +147,11 @@ function CoreParticle:collect()
   self.arena = nil
   if not collecting(arena) then return end
   arena.wave_cores = (arena.wave_cores or 0) + self.value
-  play_pickup_sound(Prestige.pickup_pitch(arena.wave_cores, arena.spawn_manager.core_quota))
+  local points = Prestige.core_collected(self.value)
+  if points > 0 then point_notice(arena, self.x, self.y, points) end
+  local quota = arena.spawn_manager.core_quota
+  local volume, bright = Prestige.pickup_volumes(arena.wave_cores, quota)
+  play_pickup_sound(Prestige.pickup_pitch(arena.wave_cores, quota), volume, bright)
   if arena.effects then
     local fill = core_colors()
     for i = 1, 2 do

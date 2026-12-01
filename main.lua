@@ -1494,10 +1494,12 @@ function init()
     ['drone_carrier'] = 200,
     ['linker'] = 200,
     ['dart'] = 100,
+    ['sprayer'] = 200,
 
     --minibosses
     ['great_mortar'] = 400,
     ['great_pulse_walker'] = 400,
+    ['great_sprayer'] = 400,
 
     --bosses
     ['stompy'] = BOSS_ROUND_POWER,
@@ -1545,8 +1547,10 @@ function init()
     ['drone_carrier'] = blue[3],
     ['linker'] = blue[3],
     ['dart'] = orange[5],
+    ['sprayer'] = yellow[3],
     ['great_mortar'] = red[0],
     ['great_pulse_walker'] = orange[0],
+    ['great_sprayer'] = orange[0],
   }
 
   DAMAGE_TYPE_TO_COLOR = {

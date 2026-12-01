@@ -1299,17 +1299,26 @@ function SpawnManager:tick_swarmer_refill(dt, counts)
 end
 
 -- ===================================================================
--- Emerging enemies: a type whose spawn style is 'emerge' comes up out of
--- the ground inside the arena instead of walking in from off screen. A
--- marker on the floor telegraphs the spot for EMERGE_TELEGRAPH seconds, the
--- body rises out of it over EMERGE_RISE (drawn by the marker, scaling and
--- fading in), and only then is the enemy made: until it is, there is
--- nothing to hit, target or be hit by. A blast in the meantime (the arena's
--- spawn_epoch moves on) cancels it.
+-- Emerging enemies: every enemy a level sends that is not a swarmer (the
+-- tank too) comes up out of the ground inside the arena; swarmers of every
+-- kind walk in from off screen (ENEMY_SPAWN_OFFSCREEN).
+-- A marker on the floor, in the enemy's colour and about its size,
+-- telegraphs the spot for EMERGE_TELEGRAPH seconds, the body rises out of
+-- it over EMERGE_RISE (drawn by the marker, scaling and fading in), and only
+-- then is the enemy made: until it is, there is nothing to hit, target or be
+-- hit by. A blast in the meantime (the arena's spawn_epoch moves on) cancels
+-- it. An enemy that has come up holds its first attack EMERGE_SETTLE
+-- seconds.
 -- ===================================================================
-ENEMY_SPAWN_STYLES = { laser = 'emerge' }
+-- the types that walk in from off screen
+ENEMY_SPAWN_OFFSCREEN = {swarmer = true, hunter_swarmer = true}
+-- the types with an arrival of their own (bosses, the dragon's eggs,
+-- critters; the minibosses, MINIBOSS_NAMES, likewise), never sent through
+-- the director's spawning
+ENEMY_SPAWN_OWN_ARRIVAL = {stompy = true, dragon = true, heigan = true, final_boss = true, dragonegg = true, critter = true}
 EMERGE_TELEGRAPH = 1.0
 EMERGE_RISE = 0.35
+EMERGE_SETTLE = 1.0
 EMERGE_PLACEMENT = {
   margin = 40,        -- px from the screen's edges
   min_troop = 110,    -- px from every living troop: past the Archer's 95 range
@@ -1319,9 +1328,21 @@ EMERGE_PLACEMENT = {
   history = 4,        -- recent spots that new ones keep away from
 }
 
--- How a type arrives: 'emerge' or nil (walks in from off screen).
+-- How a type arrives: 'emerge' (comes up on the stage), or nil (walks in
+-- from off screen, or has an arrival of its own).
 function Enemy_Spawn_Style(enemy_type)
-  return ENEMY_SPAWN_STYLES[enemy_type]
+  if not enemy_type or ENEMY_SPAWN_OFFSCREEN[enemy_type] or ENEMY_SPAWN_OWN_ARRIVAL[enemy_type] then return nil end
+  if MINIBOSS_NAMES and MINIBOSS_NAMES[enemy_type] then return nil end
+  return 'emerge'
+end
+
+-- The telegraph's radius for a type: about its body (enemy_type_to_size),
+-- never under 10 px.
+function Emerge_Radius(enemy_type)
+  local size = enemy_type_to_size and enemy_type_to_size[enemy_type]
+  local xy = size and enemy_size_to_xy and enemy_size_to_xy[size]
+  if not xy then return 14 end
+  return math.max(10, 0.8 * math.max(xy.x, xy.y))
 end
 
 -- Seconds from a spawn's order until the enemy exists.
@@ -1344,8 +1365,12 @@ end
 -- fit, the one furthest from the recent spots (spread round the arena), less
 -- a penalty for being further than far_party from the party's centre (not
 -- always the far corner). If none fits, the candidate that comes closest to
--- fitting. rand(lo, hi) gives a number between lo and hi. Returns the point
--- and whether it met every rule.
+-- fitting, keeping clear of the troops first: one at least min_troop from
+-- every troop beats any that is not, however crowded (with the later
+-- levels' extra enemies, PRESTIGE_LEVEL_ALIVE, the spacing rule cannot
+-- always be met, and the troop rule is the one that matters). rand(lo, hi)
+-- gives a number between lo and hi. Returns the point and whether it met
+-- every rule.
 function Emerge_Point(w, h, troops, others, recent, rand, rules)
   rules = rules or EMERGE_PLACEMENT
   local m = rules.margin
@@ -1362,8 +1387,10 @@ function Emerge_Point(w, h, troops, others, recent, rand, rules)
       local d_party = math.distance(p.x, p.y, cx, cy)
       local score = spread - 0.5 * math.max(0, d_party - rules.far_party) + rand(0, 10)
       if not best_score or score > best_score then best, best_score = p, score end
-    elseif not fallback_fit or fit > fallback_fit then
-      fallback, fallback_fit = p, fit
+    else
+      local troop_fit = d_troop / rules.min_troop
+      local rank = troop_fit >= 1 and (1 + d_other / rules.min_spacing) or troop_fit
+      if not fallback_fit or rank > fallback_fit then fallback, fallback_fit = p, rank end
     end
   end
   if best then return best, true end
@@ -1394,13 +1421,26 @@ EmergeMarker:implement(GameObject)
 function EmergeMarker:init(args)
   self:init_game_object(args)
   self.elapsed = 0
-  self.rs = self.rs or 14
+  self.rs = self.rs or Emerge_Radius(self.enemy_type)
   local fns = enemy_to_class and enemy_to_class[self.enemy_type]
-  -- no_body: only the telegraph, no rising body (a miniboss)
-  self.draw_body = not self.no_body and fns and fns.draw_body or nil
-  -- the laser's blue unless told otherwise
-  local base = self.color or (blue and blue[0])
-  self.color = base and base:clone()
+  -- The rising body: the type's own draw_body (the laser's, the mortar's,
+  -- the dart's and the spawner's read only x and y, which the marker has),
+  -- or for a type without one a plain body of its size. no_body: only the
+  -- telegraph (a miniboss).
+  if not self.no_body then
+    self.draw_body = (fns and fns.draw_body) or EmergeMarker.plain_body
+    local size = enemy_type_to_size and enemy_type_to_size[self.enemy_type]
+    local xy = size and enemy_size_to_xy and enemy_size_to_xy[size]
+    self.body_w, self.body_h = xy and xy.x or 14, xy and xy.y or 14
+  end
+  -- the type's colour (enemy_to_color), else the laser's blue
+  local base = self.color or (enemy_to_color and enemy_to_color[self.enemy_type]) or (blue and blue[0])
+  self.color = base and base:clone() or Color(0.4, 0.6, 1, 1)
+end
+
+-- a body for a type without a draw_body of its own: a rounded box its size
+function EmergeMarker.plain_body(self, color)
+  graphics.rectangle(self.x, self.y, self.body_w or 14, self.body_h or 14, 3, 3, color)
 end
 
 function EmergeMarker:finish(spawn)
@@ -1412,7 +1452,15 @@ function EmergeMarker:finish(spawn)
   end
   arena.spawn_manager.pending_spawns = arena.spawn_manager.pending_spawns - 1
   if spawn then
-    local enemy = Spawn_Enemy(arena, self.enemy_type, {x = self.x, y = self.y}, nil, nil, self.extra)
+    -- emerged: an enemy that came up on the stage (the spawner parks where
+    -- it rose)
+    local extra = {emerged = true}
+    for k, v in pairs(self.extra or {}) do extra[k] = v end
+    local enemy = Spawn_Enemy(arena, self.enemy_type, {x = self.x, y = self.y}, nil, nil, extra)
+    -- no attack the moment it appears
+    if enemy and enemy.set_attack_cooldown_timer then
+      enemy:set_attack_cooldown_timer(math.max(enemy.attack_cooldown_timer or 0, EMERGE_SETTLE))
+    end
     if self.on_spawn then self.on_spawn(enemy) end
   end
 end

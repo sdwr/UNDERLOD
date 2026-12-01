@@ -965,11 +965,13 @@ enemy_type_to_size = {
   ['drone_carrier'] = 'special',
   ['linker'] = 'special',
   ['dart'] = 'special',
+  ['sprayer'] = 'large',
 
   -- Minibosses
   ['bigstomper'] = 'huge',
   ['great_mortar'] = 'miniboss',
   ['great_pulse_walker'] = 'miniboss',
+  ['great_sprayer'] = 'miniboss',
   
   -- Static enemies
   ['dragonegg'] = 'small',

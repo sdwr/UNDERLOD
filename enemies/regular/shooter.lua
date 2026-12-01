@@ -69,11 +69,27 @@ function EnemyProjectile:init(args)
   self.max_distance = args.max_distance
   self.start_x = self.x
   self.start_y = self.y
+  -- the arena it was fired in, and its wave: a wave's blast (spawn_epoch)
+  -- or the level ending takes it away (as DamageArc does)
+  self.arena = main.current and main.current.current_arena
+  self.epoch = self.arena and self.arena.spawn_epoch
+end
+
+-- whether the wave a projectile (or anything with arena and epoch) was
+-- fired in is over: a blast has gone off, or the level is cleared, lost or
+-- left. false for one fired outside an arena.
+function Enemy_Projectile_Wave_Over(p)
+  local a = p.arena
+  if not a then return false end
+  return a.spawn_epoch ~= p.epoch or a.dead or a.died or a.level_cleared or a.transitioning
+    or (main.current and main.current.current_arena ~= a) or false
 end
 
 
 function EnemyProjectile:update(dt)
   self:update_game_object(dt)
+  -- gone with its wave: no flash, it is simply taken away
+  if Enemy_Projectile_Wave_Over(self) then self.dead = true; return end
 
   self:set_angle(self.r)
   self:move_along_angle(self.v, self.r)

@@ -20,7 +20,10 @@ fns['init_enemy'] = function(self)
   self.move_option_weight = 0
 
   -- Set attack range and sensor
-  self.attack_range = attack_ranges['big-archer']
+  -- (base_attack_range: calculate_stats sets attack_range from it; see
+  -- small_archer.lua)
+  self.base_attack_range = attack_ranges['big-archer']
+  self.attack_range = self.base_attack_range
   self.attack_sensor = Circle(self.x, self.y, self.attack_range)
 
   --set attacks

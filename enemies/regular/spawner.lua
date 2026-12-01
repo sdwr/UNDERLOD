@@ -31,6 +31,8 @@ fns['init_enemy'] = function(self)
     x = math.clamp(self.x, ox + margin, ox + gw - margin),
     y = math.clamp(self.y, oy + margin, oy + gh - margin),
   }
+  -- one that came up on the stage (EmergeMarker) parks where it rose
+  if self.emerged then self.park_point = {x = self.x, y = self.y} end
   self.custom_action_selector = function(self, viable_attacks)
     if not self.parked then return 'movement', MOVEMENT_TYPE_SEEK_TO_RANGE end
     if #viable_attacks > 0 then return 'attack', viable_attacks[1] end

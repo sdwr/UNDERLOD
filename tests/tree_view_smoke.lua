@@ -167,7 +167,14 @@ check(L.ox == 350 + 100 and L.oy == 370 - 50, 'an off-centre box is centred')
 V.cx, V.cy = 0, 0
 view:set_rect(200, 100, 900, 600, 0.75)
 
+-- n points free to spend: the save's XP set to buy them
+local function give(n)
+  local xp = 0
+  for i = 1, Prestige.points_spent() + n do xp = xp + Prestige.bar_cost(i) end
+  Prestige.progress().xp = xp
+end
 Prestige.new_run(1)
+give(3)
 view:reveal()
 check(view:node_alpha('focus') == 0 and view.appear.archer.at < view.appear.focus.at, 'dark at first, the held Archer coming up first')
 frame(60)
@@ -215,7 +222,7 @@ click('in_ne'); check(not Prestige.has('in_ne') and played.click == 1 and change
 click('archer'); check(Prestige.has('archer') and view.toast.text == 'Always kept', 'the Archer is kept')
 tip = view:tooltip_lines(Prestige.NODE.archer)
 check(tip[#tip].text == 'Always kept', 'and says so')
-Prestige.run.points = 10
+give(10)
 click('focus_b1')
 check(Prestige.has('focus_b1') and played.node == 3, 'another bead, with the small sound')
 tip = view:tooltip_lines(Prestige.NODE.focus_b1)
@@ -224,15 +231,17 @@ click('in_ne'); click('splash'); click('spread_b1'); click('multishot'); click('
 check(Prestige.has('out_e_se') and Prestige.has('storm') and played.node == 6, 'across to Splash, out to Multi-Shot and round the outer web to Storm')
 check(view:node_effect(Prestige.NODE.out_e_se) == 'Total: +25% damage', 'five damage beads held: +25%')
 click('splash'); check(Prestige.has('splash') and view.toast.text == 'Other nodes hang from it', 'a node others hang from is kept')
-Prestige.run.points = 100
+give(100)
 for _, n in ipairs(Prestige.NODES) do point_at(n.id); frame(1) end
 check(view:click() and view.hovered ~= nil, 'a click on a node is taken')
 mouse_x, mouse_y = 0, 0; frame()
 check(not view:click(), 'a click off the tree is not')
 
--- a fresh tree comes up again
+-- the tree comes up again (another level: the same tree)
+local held = Prestige.held_count()
 Prestige.new_run(2)
 view:reveal()
+check(Prestige.held_count() == held and Prestige.has('storm'), 'another level, the same tree')
 check(view.toast == nil and view:node_alpha('curse') == 0, 'reveal starts over')
 frame(80)
 check(view:node_alpha('curse') == 1, 'and the far end comes up')

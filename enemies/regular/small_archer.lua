@@ -42,7 +42,12 @@ fns['init_enemy'] = function(self)
   self.baseIdleTimer = 0
   self.move_option_weight = 0
 
-  self.attack_range = attack_ranges['big-archer']
+  -- The range goes in base_attack_range: Unit:calculate_stats (run at the
+  -- end of Enemy:init and every frame) sets attack_range from it, so an
+  -- attack_range set here alone became 0 and the shot was never viable (a
+  -- small archer stood where it rose and never shot).
+  self.base_attack_range = attack_ranges['big-archer']
+  self.attack_range = self.base_attack_range
   self.attack_sensor = Circle(self.x, self.y, self.attack_range)
 
   -- Park point: spawn position pulled just inside the arena edge it came from,
@@ -52,6 +57,8 @@ fns['init_enemy'] = function(self)
     x = math.clamp(self.x, margin, gw - margin),
     y = math.clamp(self.y, margin, gh - margin),
   }
+  -- one that came up on the stage (EmergeMarker) posts up where it rose
+  if self.emerged then self.park_point = {x = self.x, y = self.y} end
   -- Make the SEEK_TO_RANGE approach target the fixed park point instead of a
   -- player-relative range.
   self.acquire_target_seek_to_range = function(self)
@@ -75,7 +82,9 @@ fns['init_enemy'] = function(self)
 
   -- One positioning move, then alternate: shoot, hop toward the middle while
   -- the shot cools down, shoot again.
-  self.moves_left = 1
+  -- (one that came up on the stage is already at its post: sent to walk
+  -- to the spot it stands on, it never arrived and never shot)
+  self.moves_left = self.emerged and 0 or 1
   self.hop_pending = false
   self.custom_action_selector = function(self, viable_attacks, viable_movements)
     if self.attack_cooldown_timer > 0 then

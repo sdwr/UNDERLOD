@@ -110,4 +110,18 @@ for _, cancelled_state in ipairs({'dead', 'stunned'}) do
   cast:update(2)
   assert(#children == before, 'interrupted hatch must not spawn offspring')
 end
-print('Spawner checks passed: entrance, parking, windup, mini-swarmer waves, living cap, refill, placement failure, independent broods, cancellation.')
+-- one that came up on the stage parks where it rose: no walk
+do
+  local risen = {x = 160, y = 70, level = 7, size = 'special', state = 'idle', emerged = true,
+    hfx = {use = function() end}, end_cast = function(self) self.state = 'idle' end, cancel_cast = function(self) self.state = 'idle' end}
+  for k, v in pairs(enemy_to_class.spawner) do risen[k] = v end
+  risen.body = {setType = function(_, kind) risen.body_type = kind end}
+  risen.set_velocity = function(self, x, y) self.vx, self.vy = x, y end
+  risen.distance_to_point = function(self, x, y) return math.distance(self.x, self.y, x, y) end
+  risen.seek_point = function(self, x, y) self.seek_x, self.seek_y = x, y end
+  risen.rotate_towards_velocity = function() end
+  risen:init_enemy()
+  assert(risen.park_point.x == 160 and risen.park_point.y == 70, 'an emerged spawner parks where it rose')
+  assert(not risen:update_move_seek_to_range() and risen.parked and risen.body_type == 'static', 'and is parked at once')
+end
+print('Spawner checks passed: emerged parking, entrance, parking, windup, mini-swarmer waves, living cap, refill, placement failure, independent broods, cancellation.')
