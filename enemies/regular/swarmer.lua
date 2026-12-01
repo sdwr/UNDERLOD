@@ -37,6 +37,10 @@ fns['init_enemy'] = function(self)
   -- of chasing (Spawn_Crossing_Pack); it still hits a troop it runs into.
   if self.crossing then
     self.movement_options = {MOVEMENT_TYPE_PATH_ACROSS}
+  elseif self.crossing_pack then
+    -- a chasing pack member: less wander on top of the seek, so the pack
+    -- arrives as a bunch
+    self.seek_wander_mult = 0.2
   end
 
 

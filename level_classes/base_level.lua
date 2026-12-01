@@ -175,10 +175,11 @@ function BaseLevel:quit()
   else
     print('beat level')
     if Is_Boss_Level(self.level) then
-      if self.level == 6 then USER_STATS.stompy_defeated = USER_STATS.stompy_defeated + 1
-      elseif self.level == 11 then USER_STATS.dragon_defeated = USER_STATS.dragon_defeated + 1
-      elseif self.level == 16 then USER_STATS.heigan_defeated = USER_STATS.heigan_defeated + 1
-      elseif self.level == 21 then USER_STATS.final_boss_defeated = USER_STATS.final_boss_defeated + 1
+      local boss = Is_Boss_Level(self.level)
+      if boss == 'stompy' then USER_STATS.stompy_defeated = USER_STATS.stompy_defeated + 1
+      elseif boss == 'dragon' then USER_STATS.dragon_defeated = USER_STATS.dragon_defeated + 1
+      elseif boss == 'heigan' then USER_STATS.heigan_defeated = USER_STATS.heigan_defeated + 1
+      elseif boss == 'final_boss' then USER_STATS.final_boss_defeated = USER_STATS.final_boss_defeated + 1
       end
     end
     system.save_stats()

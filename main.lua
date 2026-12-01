@@ -1326,12 +1326,10 @@ function init()
     'final_boss',
   }
 
+  -- the boss each boss level sends (BOSS_BY_LEVEL in spawns/levelmanager.lua)
   level_to_boss_enemy = {
-    [6] = 'stompy',
-    [11] = 'dragon',
-    [16] = 'heigan',
-    [21] = 'final_boss',
-    [25] = 'final_boss',
+    [10] = 'stompy',
+    [20] = 'dragon',
   }
 
   normal_enemy_by_tier = {
@@ -1497,6 +1495,10 @@ function init()
     ['linker'] = 200,
     ['dart'] = 100,
 
+    --minibosses
+    ['great_mortar'] = 400,
+    ['great_pulse_walker'] = 400,
+
     --bosses
     ['stompy'] = BOSS_ROUND_POWER,
     ['dragon'] = BOSS_ROUND_POWER,
@@ -1543,6 +1545,8 @@ function init()
     ['drone_carrier'] = blue[3],
     ['linker'] = blue[3],
     ['dart'] = orange[5],
+    ['great_mortar'] = red[0],
+    ['great_pulse_walker'] = orange[0],
   }
 
   DAMAGE_TYPE_TO_COLOR = {

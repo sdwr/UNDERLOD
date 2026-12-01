@@ -93,9 +93,10 @@ function Arena:create_progress_bar()
   end
 
   -- Waves: the bar fills with the wave's cores collected (see
-  -- ProgressBar:update_cores). The same bar serves every wave: it reads the
-  -- arena's spawn manager as it is replaced.
-  if self.spawn_manager and self.spawn_manager.core_quota then
+  -- ProgressBar:update_cores), or on a miniboss wave shows the miniboss's
+  -- hp. The same bar serves every wave: it reads the arena's spawn manager
+  -- as it is replaced.
+  if self.spawn_manager and self.spawn_manager.wave_mode then
     self.progress_bar = ProgressBar{
       -- narrow enough to leave room at its left end for the count
       group = self.ui, parent = self, w = 240, h = 5,

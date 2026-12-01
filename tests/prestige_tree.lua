@@ -18,23 +18,32 @@ local function check(cond, msg)
   passed = passed + 1
 end
 
--- the tree itself
-check(#Prestige.NODES == 15 and #Prestige.UNITS == 1 and Prestige.UNITS[1].key == 'archer', 'the tree is the Archer\'s: 15 nodes, got ' .. #Prestige.NODES)
+-- the tree itself: the Archer in the middle and 47 nodes to buy, every one
+-- a point, every one with a name, words with its numbers, an icon and a
+-- branch, laid out in the view with nothing crowding anything
+check(#Prestige.NODES == 48 and #Prestige.UNITS == 1 and Prestige.UNITS[1].key == 'archer', 'the tree is the Archer\'s: 48 nodes, got ' .. #Prestige.NODES)
 local seen = {}
+local V = Prestige.VIEW
 for _, n in ipairs(Prestige.NODES) do
   check(not seen[n.id], 'duplicate id ' .. n.id)
   seen[n.id] = true
   check(type(n.cost) == 'number' and n.cost >= 0, 'cost on ' .. n.id)
   local r = Prestige.RADIUS[n.shape]
+  check(r ~= nil, n.id .. ' has a shape')
   -- inside the view box, with room for a glow round it and its price above
-  local V = Prestige.VIEW
   check(math.abs(n.x - V.cx) + r + 13 <= V.w/2 and n.y + r + 13 <= V.cy + V.h/2 and n.y - r - 16 >= V.cy - V.h/2, n.id .. ' fits inside the view')
-  if n.shape ~= 'bead' then
-    check(Prestige.ICON[n.icon] ~= nil, n.id .. ' has an icon')
-  end
+  check(Prestige.ICON[n.icon] ~= nil, n.id .. ' has an icon')
+  check(Prestige.BRANCHES[n.branch] ~= nil, n.id .. ' is on a branch')
+  check(type(n.name) == 'string' and #n.name > 0 and type(n.text) == 'string' and #n.text > 10, n.id .. ' says what it is and does')
+  check(n.unit == 'archer', n.id .. ' is the Archer\'s')
+  local grants = (n.kind == 'unit' and 1 or 0) + (n.set and 1 or 0) + (n.perk and 1 or 0) + (n.filler and 1 or 0)
+  check(grants == 1 and (n.kind == 'unit' or n.kind == 'item' or n.kind == 'perk' or n.kind == 'filler'), n.id .. ' grants one thing')
+  check((n.shape == 'bead') == (n.kind == 'filler'), n.id .. ': the beads, and only they, are fillers')
   if n.kind == 'item' then check(ITEM_SETS[n.set] ~= nil, n.id .. ' names a real set: ' .. tostring(n.set)) end
   for _, l in ipairs(n.links) do check(l == 'start' or Prestige.NODE[l], n.id .. ' links to a real node') end
 end
+check(not seen.power and not seen.archer_a1 and not seen.archer_l2 and not seen.archer_haste and Prestige.GATE_NODE == nil, 'the old nodes and the gate are gone')
+check(Prestige.damage_mult == nil and Prestige.unit_damage_mult == nil and Prestige.gate_open == nil and PRESTIGE_GATE_DAMAGE == nil and PRESTIGE_UNIT_DAMAGE == nil, 'and their rules with them')
 for i, a in ipairs(Prestige.NODES) do
   for j, b in ipairs(Prestige.NODES) do
     if i < j then
@@ -44,7 +53,8 @@ for i, a in ipairs(Prestige.NODES) do
   end
 end
 
--- the layout: centred on the first node, radiating out from it
+-- the layout: centred on the Archer, a web out from it on every side; no
+-- link crosses another or runs over a node
 do
   local links = {}
   for _, n in ipairs(Prestige.NODES) do
@@ -58,7 +68,6 @@ do
         check(not crosses, p[1].id .. '-' .. p[2].id .. ' crosses ' .. q[1].id .. '-' .. q[2].id)
       end
     end
-    -- a link keeps clear of every node it does not join
     for _, n in ipairs(Prestige.NODES) do
       if n ~= p[1] and n ~= p[2] then
         local ax, ay, dx, dy = p[1].x, p[1].y, p[2].x - p[1].x, p[2].y - p[1].y
@@ -72,9 +81,119 @@ do
   for _, n in ipairs(Prestige.NODES) do
     x0, x1, y0, y1 = math.min(x0, n.x), math.max(x1, n.x), math.min(y0, n.y), math.max(y1, n.y)
   end
-  check(Prestige.NODE.power.x == 0 and Prestige.NODE.power.y == 0 and Prestige.VIEW.cx == 0 and Prestige.VIEW.cy == 0, 'the first node is the middle of the view')
-  check(x0 == -x1 and x1 > 150 and y0 < -150 and y1 > 150, 'the branches go out on every side of it')
-  check(Prestige.NODE.archer_an.x > 0 and Prestige.NODE.archer_bn.x < 0 and Prestige.NODE.archer_l3.y < Prestige.NODE.archer_l2.y and Prestige.NODE.archer_l2.y < Prestige.NODE.archer.y, 'Power to the right, Swift to the left, the spine up')
+  local centre = Prestige.NODE[Prestige.FREE_NODE]
+  check(centre.x == 0 and centre.y == 0 and V.cx == 0 and V.cy == 0 and centre.shape == 'hub' and centre.links[1] == 'start' and #centre.links == 1, 'the Archer is the middle of the view, and the only node hanging from the start')
+  check(x0 == -x1 and y0 == -y1 and x1 >= 300 and y1 >= 300 and x1 <= 340 and y1 <= 340, 'the web goes out as far on every side')
+  check(Prestige.NODE.focus.y < 0 and Prestige.NODE.splash.x > 0 and Prestige.NODE.bloodlust.x < 0 and Prestige.NODE.frost.y > 0, 'Focus up, Spread right, Frenzy left, Control down')
+  -- four beads start on the Archer, each with its branch's first notable behind it
+  local firsts = {}
+  for _, n in ipairs(Prestige.NODES) do
+    for _, l in ipairs(n.links) do
+      if l == Prestige.FREE_NODE then firsts[#firsts + 1] = n.id; check(n.shape == 'bead', n.id .. ': a bead is the first step out of the middle') end
+    end
+  end
+  table.sort(firsts)
+  check(table.concat(firsts, ',') == 'control_b0,focus_b0,frenzy_b0,spread_b0', 'four beads start on the Archer: ' .. table.concat(firsts, ','))
+  for first, bead in pairs{focus = 'focus_b0', splash = 'spread_b0', bloodlust = 'frenzy_b0', frost = 'control_b0'} do
+    check(Prestige.NODE[first].shape == 'notable' and Prestige.NODE[first].links[1] == bead, first .. ' is the first notable of its branch, one bead out')
+  end
+  local shapes = {}
+  for _, n in ipairs(Prestige.NODES) do shapes[n.shape] = (shapes[n.shape] or 0) + 1 end
+  check(shapes.hub == 1 and shapes.notable == 17 and shapes.bead == 30, 'the Archer, 17 notables and 30 beads')
+  -- two notables are never side by side, but for a node that deepens
+  -- another, and Mend beside Frost
+  local beside = {focus_deep = 'focus', splash_wide = 'splash', multishot_2 = 'multishot', frenzy = 'bloodlust', mend = 'frost'}
+  for _, n in ipairs(Prestige.NODES) do
+    if n.shape ~= 'bead' then
+      for _, o in ipairs(Prestige.NEIGHBORS[n.id]) do
+        if o ~= 'start' and Prestige.NODE[o].shape ~= 'bead' then
+          check(beside[n.id] == o or beside[o] == n.id, n.id .. ' and ' .. o .. ' have a bead between them')
+        end
+      end
+    end
+  end
+  -- on a path from one notable to the next are one to three beads, and all
+  -- three happen
+  local gaps = {}
+  for _, n in ipairs(Prestige.NODES) do
+    if n.shape ~= 'bead' then
+      local dist, queue = {}, {}
+      for _, o in ipairs(Prestige.NEIGHBORS[n.id]) do
+        if o ~= 'start' and Prestige.NODE[o].shape == 'bead' then dist[o] = 1; queue[#queue + 1] = o end
+      end
+      local i = 1
+      while queue[i] do
+        local d = dist[queue[i]]
+        for _, o in ipairs(Prestige.NEIGHBORS[queue[i]]) do
+          if o ~= n.id and Prestige.NODE[o].shape ~= 'bead' then
+            check(d >= 1 and d <= 3, n.id .. ' to ' .. o .. ': ' .. d .. ' beads')
+            gaps[d] = true
+          elseif o ~= n.id and not dist[o] then
+            dist[o] = d + 1; queue[#queue + 1] = o
+          end
+        end
+        i = i + 1
+      end
+    end
+  end
+  check(gaps[1] and gaps[2] and gaps[3], 'there are paths of one, two and three beads')
+  -- the corners: the strong notables, on the diagonals, each with three
+  -- ways in: its diagonal, and one bead from the outer notable either side
+  for corner, sides in pairs{giant = {'precision', 'multishot'}, storm = {'multishot', 'frost_nova'}, curse = {'frost_nova', 'point_blank'}, ['repeat'] = {'point_blank', 'precision'}} do
+    local nb = Prestige.NEIGHBORS[corner]
+    local beads = 0
+    for _, o in ipairs(nb) do if Prestige.NODE[o].shape == 'bead' then beads = beads + 1 end end
+    check(#nb == 3 and beads == 3, corner .. ' is a corner with three ways in')
+    check(math.abs(math.abs(Prestige.NODE[corner].x) - math.abs(Prestige.NODE[corner].y)) < 1e-9, corner .. ' is on a diagonal')
+    for _, other in ipairs(sides) do
+      local joined = false
+      for _, o in ipairs(nb) do
+        for _, p in ipairs(Prestige.NEIGHBORS[o]) do if p == other then joined = true end end
+      end
+      check(joined, corner .. ' is one bead from ' .. other)
+    end
+  end
+  -- damage beads on the Focus and Spread side, move speed on the Frenzy and
+  -- Control side
+  local fill, kinds = {}, {damage = 0, move = 0}
+  for _, n in ipairs(Prestige.NODES) do
+    if n.filler then
+      fill[n.branch .. n.filler] = (fill[n.branch .. n.filler] or 0) + 1
+      kinds[n.filler] = kinds[n.filler] + 1
+      if n.branch ~= 'between' then check(n.filler == ((n.branch == 'focus' or n.branch == 'spread') and 'damage' or 'move'), n.id .. ' is its branch\'s kind of bead') end
+    end
+  end
+  check(kinds.damage == 15 and kinds.move == 15, 'fifteen beads of each kind')
+  check(fill.focusdamage == 3 and fill.spreaddamage == 2 and fill.frenzymove == 2 and fill.controlmove == 3 and fill.betweendamage == 10 and fill.betweenmove == 10, 'ten beads on the branches, twenty between them')
+  -- the beads are spread through the tree, not a ring round its edge: at
+  -- every depth, and no more than a third of them out by the rim
+  do
+    local reach = 0
+    for _, n in ipairs(Prestige.NODES) do reach = math.max(reach, math.sqrt(n.x^2 + n.y^2)) end
+    local bands = {0, 0, 0, 0, 0}
+    for _, n in ipairs(Prestige.NODES) do
+      if n.shape == 'bead' then
+        local band = math.min(5, math.floor(math.sqrt(n.x^2 + n.y^2) / reach * 5) + 1)
+        bands[band] = bands[band] + 1
+      end
+    end
+    check(bands[1] + bands[2] >= 4 and bands[3] >= 4 and bands[4] >= 4 and bands[5] >= 4 and bands[5] <= 10, 'beads at every depth: ' .. table.concat(bands, ', '))
+  end
+  -- every node is reachable from the middle
+  local reached, queue = {[Prestige.FREE_NODE] = true}, {Prestige.FREE_NODE}
+  local i = 1
+  while queue[i] do
+    for _, o in ipairs(Prestige.NEIGHBORS[queue[i]]) do
+      if o ~= 'start' and not reached[o] then reached[o] = true; queue[#queue + 1] = o end
+    end
+    i = i + 1
+  end
+  for _, n in ipairs(Prestige.NODES) do check(reached[n.id], n.id .. ' is reachable from the Archer') end
+  -- a node that deepens another hangs off it alone
+  for id, base in pairs{focus_deep = 'focus', splash_wide = 'splash', multishot_2 = 'multishot', frenzy = 'bloodlust'} do
+    local nb = Prestige.NEIGHBORS[id]
+    check(#nb == 1 and nb[1] == base, id .. ' can only be reached through ' .. base)
+  end
 end
 
 -- every icon reads as a path that stays on its 24 by 24 grid
@@ -93,21 +212,35 @@ check(far < 0.05, 'an arc that is nearly a whole circle keeps its radius (' .. f
 local c = SvgPath.parse('M0 0c0-2 1-3.2 2-4.2 0 1.6.8 2.6 1.8 2.6')[1].points
 check(math.abs(c[#c - 1] - 3.8) < 1e-9 and math.abs(c[#c] + 1.6) < 1e-9, 'repeated relative curves end where they should')
 
--- points by column: 2 in the grid's first column, one more each column, both tracks alike
-check(PRESTIGE_LEVEL_POINTS.base == 2 and PRESTIGE_LEVEL_POINTS.per_level == 1, 'level points start at 2, +1 a column')
-local want_points = {2, 3, 4, 5, 6, 2, 3, 4, 5, 6}
-for place, level in ipairs(PRESTIGE_LEVELS) do
-  check(Prestige.level_column(level) == (place - 1) % 5 + 1, 'place ' .. place .. ' is in column ' .. ((place - 1) % 5 + 1))
-  check(Prestige.level_points(level) == want_points[place], 'place ' .. place .. ' gives ' .. want_points[place] .. ' points, got ' .. Prestige.level_points(level))
+-- points by place: half as many again as the tree without beads gave (3
+-- rising to 15 on 18-19), Stompy as level 9, the Dragon one more; never
+-- more than the tree can take
+do
+  local buyable = 0
+  for _, n in ipairs(Prestige.NODES) do if n.cost > 0 then buyable = buyable + 1 end end
+  check(buyable == 47, 'the tree has 47 nodes to buy')
+  local before = {2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11}
+  check(#PRESTIGE_LEVEL_POINTS == 20, 'a number of points for each of the twenty places')
+  local last = 0
+  for place, level in ipairs(PRESTIGE_LEVELS) do
+    check(Prestige.level_column(level) == (place - 1) % 5 + 1, 'place ' .. place .. ' is in column ' .. ((place - 1) % 5 + 1))
+    local p = Prestige.level_points(level)
+    check(p == math.floor(before[place] * 1.5), 'place ' .. place .. ' gives ' .. math.floor(before[place] * 1.5) .. ' points, got ' .. p)
+    check(p >= last and p <= last + 2 + (place == 1 and 1 or 0) and p < buyable / 2, 'and rises slowly, never half the tree')
+    last = p
+  end
+  check(Prestige.level_points(1) == 3 and Prestige.level_points(19) == 15, 'three points on level 1, fifteen on level 19')
+  check(Prestige.level_points(10) == Prestige.level_points(9) and Prestige.level_points(20) == Prestige.level_points(19) + 1, 'Stompy as the level before, the Dragon one more')
+  check(Prestige.level_points(30) == 3 and Prestige.level_column(nil) == 1, 'a level not in the grid gives the first level\'s')
 end
-check(Prestige.level_points(30) == 2 and Prestige.level_column(nil) == 1, 'a level not in the grid gives the base')
 
--- a new run: the archer, nothing else, the level's points, not started
+-- a new run: the Archer held already, free, and nothing else
 local r = Prestige.new_run(1)
-check(Prestige.run == r and r.level == 1 and r.wave == 1 and r.points == 2 and r.started == false, 'a run starts on its level\'s tree with its points')
-check(Prestige.has('archer') and Prestige.held_count() == 1, 'holding the archer alone')
+check(Prestige.run == r and r.level == 1 and r.wave == 1 and r.points == 3 and r.started == false, 'a run starts on its level\'s tree with its points')
+check(Prestige.has('archer') and Prestige.held_count() == 1 and Prestige.NODE.archer.cost == 0, 'holding the free Archer alone')
 local units = Prestige.build_units()
-check(#units == 1 and units[1].character == 'archer' and units[1].level == 1 and units[1].troop_count == 3, 'party is one level-1 archer of three troops')
+check(#units == 1 and units[1].character == 'archer' and units[1].level == 1 and units[1].troop_count == 3 and next(units[1].items) == nil, 'party is one level-1 archer of three troops, carrying nothing: the middle gives no bonus')
+check(not Prestige.can_refund('archer') and not Prestige.refund('archer') and Prestige.kept('archer'), 'the Archer is never handed back')
 
 -- prices: a point a node, the archer free
 for _, n in ipairs(Prestige.NODES) do
@@ -115,51 +248,64 @@ for _, n in ipairs(Prestige.NODES) do
   else check(n.cost == 1 and PRESTIGE_NODE_PRICE == 1, n.id .. ' costs one point, not ' .. n.cost) end
 end
 
--- the first node: double damage, in the middle, and nothing else until it is held
-do
-  local gate = Prestige.NODE[Prestige.GATE_NODE]
-  check(gate and gate.kind == 'gate' and gate.x == 0 and gate.y == 0 and gate.links[1] == 'start', 'the first node is in the middle')
-  check(gate.name == '+20% damage' and gate.text == 'Every troop deals 20% more damage', 'and it says what it does')
-  for _, u in ipairs(Prestige.UNITS) do check(Prestige.NODE[u.key].links[1] == Prestige.GATE_NODE, u.key .. ' hangs from it') end
-  for _, n in ipairs(Prestige.NODES) do check(Prestige.visible(n.id), 'the whole tree is shown from the start: ' .. n.id) end
-  check(not Prestige.visible('nonsense'), 'but not what is not in it')
-  r.points = 0
-  check(Prestige.blocked_reason(Prestige.GATE_NODE) == 'points', 'it cannot be bought with no points')
-  check(Prestige.damage_mult() == 1 and not Prestige.gate_open(), 'damage is as authored without it')
-  r.points = 100
-  check(Prestige.blocked_reason('archer_a1') == 'gated' and Prestige.blocked_reason('archer_haste') == 'gated' and not Prestige.buy('archer_a1'), 'nothing else can be bought first, whatever is in hand')
-  check(Prestige.buy(Prestige.GATE_NODE) and r.points == 99, 'it is bought for a point')
-  check(Prestige.gate_open() and Prestige.damage_mult() == PRESTIGE_GATE_DAMAGE and PRESTIGE_GATE_DAMAGE == 1.2, 'and gives +20% damage')
-  check(not Prestige.can_refund(Prestige.GATE_NODE) and not Prestige.refund(Prestige.GATE_NODE), 'it is never handed back')
-  check(Prestige.held_count() == 2 and #Prestige.build_units() == 1 and next(Prestige.build_units()[1].items) == nil, 'it is not a unit or an item')
+-- nothing is gated: the bead each way out of the middle can be bought
+-- straight away, and the next step only once the one before it is held
+for _, n in ipairs(Prestige.NODES) do check(Prestige.visible(n.id), 'the whole tree is shown from the start: ' .. n.id) end
+check(not Prestige.visible('nonsense'), 'but not what is not in it')
+for _, id in ipairs{'focus_b0', 'spread_b0', 'frenzy_b0', 'control_b0'} do check(Prestige.can_buy(id), id .. ' can be bought first') end
+for _, id in ipairs{'focus', 'splash', 'bloodlust', 'frost'} do check(Prestige.blocked_reason(id) == 'not_connected', id .. ' waits for its bead') end
+for _, n in ipairs(Prestige.NODES) do
+  local why = Prestige.blocked_reason(n.id)
+  check(why ~= 'gated', n.id .. ' is never gated')
+  if n.id ~= 'archer' and n.links[1] ~= 'archer' then check(why == 'not_connected', n.id .. ' waits for a neighbour: ' .. tostring(why)) end
 end
-check(Prestige.can_buy('archer_a1') and Prestige.can_buy('archer_b1') and not Prestige.can_buy('archer_a2'), 'then the archer\'s branch can be bought, a step at a time')
-
--- buying
 r.points = 0
-check(Prestige.blocked_reason('archer_a1') == 'points' and not Prestige.buy('archer_a1'), 'cannot buy with no points')
-r.points = 1000
-check(Prestige.blocked_reason('archer_a2') == 'not_connected', 'cannot skip along a path')
-check(Prestige.buy('archer_a1') and r.points == 999, 'a bead costs a point')
-check(Prestige.buy('archer_a2') and Prestige.buy('archer_a3') and Prestige.buy('archer_an'), 'walk the arm')
--- the spine: two damage nodes for the unit's own troops, no troops
-do
-  for _, u in ipairs(Prestige.UNITS) do
-    local l2, l3 = Prestige.NODE[u.key .. '_l2'], Prestige.NODE[u.key .. '_l3']
-    check(l2.kind == 'boost' and l3.kind == 'boost' and l2.amount == 0.2 and l3.amount == 0.2, u.key .. ' has two +20% damage nodes')
-    check(l2.links[1] == u.key and l3.links[1] == u.key .. '_l2' and l2.shape == 'hub', u.key .. ' keeps its spine')
+check(Prestige.blocked_reason('focus_b0') == 'points' and not Prestige.buy('focus_b0'), 'cannot buy with no points')
+r.points = 3
+check(Prestige.buy('focus_b0') and Prestige.buy('focus') and Prestige.buy('focus_deep') and r.points == 0, 'level 1\'s three points: a bead, a notable and the node that deepens it')
+check(not Prestige.buy('spread_b0') and Prestige.blocked_reason('spread_b0') == 'points', 'and no more')
+check(Prestige.refund('focus_deep') and r.points == 1 and Prestige.buy('in_ne') and r.points == 0 and Prestige.blocked_reason('splash') == 'points', 'or a step across towards Splash')
+check(Prestige.refund('in_ne') and Prestige.refund('focus') and Prestige.refund('focus_b0') and r.points == 3 and Prestige.held_count() == 1, 'handed back, the points return')
+
+-- no flat attack speed anywhere: no node is a set piece that adds aspd
+for _, n in ipairs(Prestige.NODES) do
+  if n.set then
+    for i = 1, 4 do
+      local bonus = ITEM_SETS[n.set].bonuses[i]
+      check(not (bonus and bonus.stats and bonus.stats.aspd), n.id .. ' adds no attack speed')
+    end
   end
-  check(Prestige.unit_damage_mult('archer') == 1 and Prestige.unit_damage_mult(nil) == 1 and Prestige.unit_damage_mult('nobody') == 1, 'no damage nodes, no change')
-  check(Prestige.buy('archer_l2') and math.abs(Prestige.unit_damage_mult('archer') - 1.2) < 1e-9, 'the first damage node is x1.2')
-  check(Prestige.buy('archer_l3') and math.abs(Prestige.unit_damage_mult('archer') - 1.4) < 1e-9, 'both are x1.4')
-  check(Prestige.damage_mult() == PRESTIGE_GATE_DAMAGE, 'the first node is its own factor')
+  check(n.set ~= 'aspd' and not n.text:find('attack speed', 1, true) or n.id == 'bloodlust', n.id .. ' is no attack speed node')
+end
+check(PRESTIGE_SET_PIECES.aspd == nil, 'the Swift pieces are gone')
+check(Prestige.NODE.bloodlust.set == 'bloodlust' and Prestige.NODE.point_blank.perk == 'haste', 'the conditional ones stay: Bloodlust (on a kill) and Point blank (close in)')
+
+-- buying a whole branch and more: items follow the set nodes, however many
+r.points = 1000
+check(Prestige.blocked_reason('multishot') == 'not_connected', 'cannot skip along a path')
+check(Prestige.blocked_reason('focus') == 'not_connected' and Prestige.buy('focus_b0') and Prestige.buy('focus') and Prestige.blocked_reason('precision') == 'not_connected' and Prestige.buy('focus_b1') and Prestige.blocked_reason('precision') == 'not_connected', 'beads stand between two notables: two before Precision')
+check(Prestige.refund('focus_b1') and Prestige.refund('focus') and Prestige.refund('focus_b0'), 'handed back')
+for _, id in ipairs{'spread_b0', 'splash', 'splash_wide', 'spread_b1', 'multishot', 'multishot_2', 'out_e_se', 'storm',
+    'in_ne', 'focus', 'focus_b1', 'focus_b2', 'precision', 'out_n_ne', 'giant',
+    'in_se', 'frost', 'control_b1', 'control_b2', 'frost_nova', 'out_s_sw', 'curse', 'out_se_s'} do
+  check(Prestige.buy(id), 'buys ' .. id)
 end
 units = Prestige.build_units()
 check(units[1].level == 1 and units[1].troop_count == 3, 'the archer stays level 1 with three troops')
 local n = 0
-for _, item in pairs(units[1].items) do n = n + 1; check(item.sets[1] ~= nil and item.colors[1] ~= nil, 'item has a set and a colour') end
-check(n == 4, 'archer carries four items')
-check(units[1].items[1].sets[1] == 'damage' and units[1].items[4].sets[1] == 'multi_shot', 'items follow the nodes')
+local sets = {}
+for _, item in pairs(units[1].items) do n = n + 1; sets[item.sets[1]] = (sets[item.sets[1]] or 0) + 1; check(item.sets[1] ~= nil and item.colors[1] ~= nil, 'item has a set and a colour') end
+check(n == 9 and Prestige.unit_item_count('archer') == 9, 'the archer carries nine items: no cap of six, and no item for a bead (' .. n .. ')')
+check(sets.splash == 2 and sets.multi_shot == 2 and sets.damage == nil and sets.shock == 1 and sets.crit == 1 and sets.cold == 1, 'two pieces of Splash and Multi-Shot, one of the rest')
+-- the beads add up: eight damage beads, four move speed
+local function near(a, b) return math.abs(a - b) < 1e-9 end
+check(near(Prestige.filler_total('damage'), 8 * PRESTIGE_FILLER.damage) and near(Prestige.filler_total('move'), 4 * PRESTIGE_FILLER.move), 'eight damage beads are +40%, four move beads +20%: ' .. Prestige.filler_total('damage') .. ', ' .. Prestige.filler_total('move'))
+do
+  local t = Prestige.troop_rules({character = 'archer'})
+  check(near(t.filler_damage, 0.4) and near(t.filler_move, 0.2), 'and a troop made now carries the sums')
+end
+check(Prestige.unit_set_count('archer', 'splash') == 2 and Prestige.unit_set_count('archer', 'curse') == 1 and Prestige.unit_set_count('archer', 'mend') == 0, 'set pieces are counted')
+check(Prestige.unit_has_perk('archer', 'focus') and Prestige.unit_has_perk('archer', 'giant') and not Prestige.unit_has_perk('archer', 'focus_deep') and not Prestige.unit_has_perk('archer', 'haste'), 'perks are held as bought')
 
 -- The arena deep-copies units with the engine's table.copy, which follows
 -- metatables: an object anywhere in a unit (a Color, say) overflows the stack.
@@ -178,117 +324,128 @@ plain(Prestige.run, 'the run')
 
 -- a perk: Point blank, the archer's close-range attack speed
 do
-  local node = Prestige.NODE['archer_haste']
-  check(node and node.kind == 'perk' and node.shape == 'notable' and node.links[1] == 'archer', 'Point blank hangs off the archer')
-  check(node.cost == 1 and Prestige.ICON.haste ~= nil, 'with a price and an icon')
-  check(node.text:find('up to 1.6 times as fast', 1, true), 'it tops out at 1.6 times the attack speed')
+  local node = Prestige.NODE.point_blank
+  check(node and node.kind == 'perk' and node.links[1] == 'frenzy_b1', 'Point blank follows Bloodlust, a bead between')
+  check(node.text:find('1.4 within 60', 1, true) and node.text:find('1.2 within 100', 1, true), 'it says its speeds: ' .. node.text)
+  check(math.abs(DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER[1] - 1/1.4) < 1e-9 and math.abs(DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER[2] - 1/1.2) < 1e-9 and math.abs(DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER[3] - 1/1.1) < 1e-9, 'and the game reads them')
   check(not Prestige.unit_has_perk('archer', 'haste') and not Prestige.unit_has_perk(nil, 'haste'), 'nobody has it until it is bought')
   local items_before = Prestige.unit_item_count('archer')
-  check(Prestige.buy('archer_haste') and Prestige.unit_has_perk('archer', 'haste'), 'the archer has it once bought')
+  check(Prestige.buy('frenzy_b0') and Prestige.buy('bloodlust') and Prestige.buy('frenzy_b1') and Prestige.buy('point_blank') and Prestige.unit_has_perk('archer', 'haste'), 'the archer has it once bought')
   check(not Prestige.unit_has_perk('sword', 'haste'), 'and only the archer')
-  check(Prestige.unit_item_count('archer') == items_before, 'it is not a set piece')
-  local n_items = 0
-  for _ in pairs(Prestige.build_units()[1].items) do n_items = n_items + 1 end
-  check(n_items == items_before, 'and puts no item on the unit')
-  check(Prestige.refund('archer_haste') and not Prestige.unit_has_perk('archer', 'haste'), 'handing it back takes it away')
+  check(Prestige.unit_item_count('archer') == items_before + 1, 'it is not a set piece (Bloodlust is)')
+  check(Prestige.refund('point_blank') and not Prestige.unit_has_perk('archer', 'haste'), 'handing it back takes it away')
 end
 
--- no cap on set pieces: a unit carries every set node it holds
-check(Prestige.buy('archer_b1') and Prestige.buy('archer_b2'), 'six set pieces')
-check(Prestige.unit_item_count('archer') == 6, 'six items')
-check(Prestige.buy('archer_b3') and Prestige.buy('archer_x'), 'a seventh and an eighth are bought like any other')
-units = Prestige.build_units()
-n = 0
-for _, item in pairs(units[1].items) do n = n + 1 end
-check(n == 8 and units[1].items[7].sets[1] == 'aspd' and units[1].items[8].sets[1] == 'bloodlust', 'and the unit carries all eight')
-
--- refunds: the point comes back
+-- refunds: never one that cuts a held node off from the middle
 check(not Prestige.can_refund('archer'), 'the free unit is kept')
-check(not Prestige.can_refund(Prestige.GATE_NODE), 'and so is the first node')
-check(not Prestige.can_refund('archer_a1'), 'a node others hang from is kept')
-check(not Prestige.can_refund('archer_l2'), 'the first damage node is kept while the second hangs from it')
+check(not Prestige.can_refund('splash'), 'Splash is kept while Wide splash hangs from it')
+check(not Prestige.can_refund('multishot'), 'Multi-Shot is kept while Volley hangs from it')
+-- Giant slayer is held one way, through Precision, until the bead that
+-- joins it to Multi-Shot is bought too
+check(not Prestige.can_refund('precision') and not Prestige.can_refund('out_n_ne'), 'Precision and the bead past it hold Giant slayer up')
+check(Prestige.buy('out_ne_e'), 'the bead between Giant slayer and Multi-Shot bought')
+check(Prestige.can_refund('focus') and Prestige.can_refund('precision') and Prestige.can_refund('out_n_ne'), 'so Focus or Precision can go: Giant slayer still reaches the middle round the web')
+check(Prestige.refund('out_ne_e'), 'that bead handed back')
+check(not Prestige.can_refund('precision'), 'and now Precision holds Giant slayer up again')
+check(Prestige.buy('out_ne_e') and Prestige.can_refund('focus'), 'bought again, there are two ways again')
+check(Prestige.can_refund('frenzy_b1') and not Prestige.can_refund('out_s_sw'), 'a bead with nothing past it can go; one that holds Curse cannot')
 local before = r.points
-check(Prestige.refund('archer_an') and r.points == before + 1, 'a leaf comes back for its point')
-
--- More units are rows of Prestige.UNITS: with three more (test-only, put
--- back as they were afterwards) the party rules still hold.
-do
-  local archer_tree = {}
-  for id in pairs(r.tree) do archer_tree[id] = true end
-  table.insert(Prestige.UNITS, {key = 'sword', name = 'Sword', qx = 1, qy = -1, arm_a = 'heft', note_a = 'shield', arm_b = 'fire', note_b = 'orbital', leaf_x = 'mend', leaf_y = 'turret'})
-  table.insert(Prestige.UNITS, {key = 'shotgun', name = 'Shotgun', qx = -1, qy = 1, arm_a = 'aspd', note_a = 'frost_nova', arm_b = 'crit', note_b = 'curse', leaf_x = 'bloodlust', leaf_y = 'meteor'})
-  table.insert(Prestige.UNITS, {key = 'laser', name = 'Laser', qx = 1, qy = 1, arm_a = 'shock', note_a = 'lightning_ball', arm_b = 'damage', note_b = 'resonance', leaf_x = 'orbital', leaf_y = 'repeat'})
-  Prestige.rebuild_tree()
-  check(#Prestige.NODES == 54 and Prestige.NODE['sword'].links[1] == Prestige.GATE_NODE and Prestige.has('archer_l3'), 'a unit added is a branch off the first node, and the tree held stays held')
-  check(Prestige.buy('sword') and Prestige.buy('shotgun'), 'second and third unit')
-  check(Prestige.blocked_reason('laser') == 'party_full', 'fourth unit refused')
-  units = Prestige.build_units()
-  check(#units == 3, 'party of three')
-  for _, unit in ipairs(units) do
-    check(unit.level == 1 and type(unit.troop_count) == 'number' and unit.troop_count == (unit.character == 'archer' and 3 or 1), unit.character .. ' has ' .. tostring(unit.troop_count) .. ' troops')
+check(Prestige.refund('multishot_2') and r.points == before + 1, 'a leaf comes back for its point')
+-- every held node's refund is allowed exactly when the rest still reach the middle
+for _, node in ipairs(Prestige.NODES) do
+  if Prestige.has(node.id) and node.id ~= 'archer' then
+    local tree = {}
+    for id in pairs(r.tree) do if id ~= node.id then tree[id] = true end end
+    local reached, queue = {archer = true}, {'archer'}
+    local i = 1
+    while queue[i] do
+      for _, o in ipairs(Prestige.NEIGHBORS[queue[i]]) do
+        if o ~= 'start' and tree[o] and not reached[o] then reached[o] = true; queue[#queue + 1] = o end
+      end
+      i = i + 1
+    end
+    local whole = true
+    for id in pairs(tree) do if not reached[id] then whole = false end end
+    check(Prestige.can_refund(node.id) == whole, node.id .. ': refund allowed only if nothing is orphaned')
   end
-  check(Prestige.unit_troops('laser') == 1 and Prestige.unit_troops('sword') == 1, 'every other unit is one troop')
-  plain(units, 'units')
-  check(Prestige.buy('sword_l2') and math.abs(Prestige.unit_damage_mult('sword') - 1.2) < 1e-9 and math.abs(Prestige.unit_damage_mult('archer') - 1.4) < 1e-9 and Prestige.unit_damage_mult('shotgun') == 1, 'a unit\'s damage nodes are its own')
-  check(not Prestige.unit_has_perk('sword', 'haste'), 'and so are its perks')
-  check(Prestige.build_units()[2].troop_count == 1 and Prestige.build_units()[2].level == 1, 'and add no troops')
-  check(Prestige.refund('sword_l2') and Prestige.unit_damage_mult('sword') == 1, 'handing one back takes it away')
-  check(Prestige.refund('shotgun') and Prestige.can_buy('laser'), 'handing a unit back frees its place')
-  for _ = 1, 3 do table.remove(Prestige.UNITS) end
-  Prestige.rebuild_tree()
-  for id in pairs(r.tree) do if not archer_tree[id] then r.tree[id] = nil end end
-  check(#Prestige.NODES == 15 and Prestige.NODE['sword'] == nil and #Prestige.build_units() == 1, 'and the tree is the Archer\'s again')
 end
 
 -- the next run starts from nothing again
 Prestige.end_run()
-check(Prestige.run == nil and not Prestige.has('archer') and Prestige.damage_mult() == 1 and Prestige.unit_damage_mult('archer') == 1, 'an ended run leaves no tree behind')
-r = Prestige.new_run(2)
-check(r.points == 3 and Prestige.held_count() == 1 and Prestige.has('archer') and not Prestige.has('power') and #Prestige.build_units() == 1, 'every run gets a fresh tree')
+check(Prestige.run == nil and not Prestige.has('archer'), 'an ended run leaves no tree behind')
+r = Prestige.new_run(3)
+check(r.points == 4 and Prestige.held_count() == 1 and Prestige.has('archer') and not Prestige.has('focus') and #Prestige.build_units() == 1, 'every run gets a fresh tree')
 
 -- a run saved and loaded (run.txt holds plain tables) is taken up as it was
 do
-  local saved = {level = 3, wave = 2, points = 1, tree = {archer = true, power = true, nonsense = true}, started = true}
+  local saved = {level = 3, wave = 2, points = 1, tree = {archer = true, focus_b0 = true, focus = true, focus_b1 = true}, started = true}
   local got = Prestige.resume(saved)
-  check(got == saved and Prestige.run == saved and Prestige.has('power') and not Prestige.has('nonsense') and Prestige.points() == 1 and got.started == true, 'a saved run comes back with its tree, points and start')
-  check(Prestige.start_level() == saved and saved.wave == 1 and saved.started and Prestige.points() == 1 and Prestige.has('power'), 'a started level is played again from wave 1 with the same tree, its points still spent')
+  check(got == saved and Prestige.run == saved and Prestige.has('focus_b1') and Prestige.points() == 1 and got.started == true, 'a saved run comes back with its tree, points and start')
+  check(Prestige.start_level() == saved and saved.wave == 1 and saved.started and Prestige.points() == 1 and Prestige.has('focus'), 'a started level is played again from wave 1 with the same tree, its points still spent')
   got = Prestige.resume({level = 3, tree = {archer = true}, started = 'yes'})
   check(got.started == false, 'only true counts as started')
   got = Prestige.resume({})
   check(got.wave == 1 and got.points == 0 and Prestige.has('archer') and Prestige.held_count() == 1 and got.started == false, 'an empty one is a fresh run')
   got = Prestige.resume(nil)
   check(Prestige.run == got and got.wave == 1 and not got.started, 'and so is none')
+  -- a run saved under the old tree: its nodes are gone, their points come back
+  local old = {level = 5, wave = 1, points = 0, started = true, layout = PRESTIGE_SAVE_LAYOUT,
+    tree = {archer = true, power = true, archer_a1 = true, archer_a2 = true, archer_l2 = true, archer_haste = true}}
+  check(Prestige.run_current(old), 'an old-tree run is of the current level layout')
+  got = Prestige.resume(old)
+  check(got.points == 5 and Prestige.held_count() == 1 and Prestige.has('archer') and not Prestige.has('power') and got.tree.archer_a1 == nil, 'an old-tree run loads with its five nodes dropped and five points back: ' .. got.points)
+  check(got.started == false, 'and goes back to the tree to spend them')
+  plain(got, 'the old run')
+  -- a run saved under the first version of this tree: its four +20% ring
+  -- beads are gone; held, they come back as points
+  got = Prestige.resume({level = 7, points = 0, started = false, tree = {archer = true, focus_b0 = true, focus = true, ring_ne = true, ring_se = true, ring_sw = true, ring_nw = true}})
+  check(got.points == 4 and Prestige.has('focus') and got.tree.ring_ne == nil and Prestige.held_count() == 3, 'the old ring beads are dropped and paid back: ' .. got.points)
+  -- a run saved under the tree with a ring of beads round the outside: its
+  -- beads are gone, and Focus no longer touches the Archer, so it goes too
+  got = Prestige.resume({level = 7, points = 1, started = true, tree = {archer = true, focus = true, focus_bead_1 = true, precision = true, arc_ne_1 = true}})
+  check(got.points == 5 and Prestige.held_count() == 1 and not Prestige.has('focus') and not got.started, 'a ring-tree run gets every point back: ' .. got.points)
+  -- a known node cut off from the middle is dropped too, and paid back
+  got = Prestige.resume({level = 5, points = 1, started = true, tree = {archer = true, power = true, precision = true, giant = true, focus = false}})
+  check(got.points == 4 and Prestige.held_count() == 1 and got.tree.focus == nil and not got.started, 'nodes left hanging from nothing are dropped and paid back: ' .. got.points)
+  -- an up-to-date run is left as it is
+  got = Prestige.resume({level = 5, points = 2, started = true, tree = {archer = true, control_b0 = true, frost = true, curse = false}})
+  check(got.points == 2 and got.started == true and Prestige.has('frost') and got.tree.curse == nil, 'a false entry is just tidied away')
 end
 
 -- the levels
-check(#PRESTIGE_LEVEL_ROWS == 2 and #PRESTIGE_LEVEL_ROWS[1] == 5 and #PRESTIGE_LEVEL_ROWS[2] == 5, 'two tracks of five')
-check(table.concat(PRESTIGE_LEVELS, ',') == '1,2,3,4,6,7,8,9,10,11', 'places 1 to 10 play authored 1, 2, 3, 4, 6 and 7, 8, 9, 10, 11')
-check(Prestige.level_index(5) == nil and Prestige.level_state(5) == 'locked', 'authored 5 is not played')
-for place, level in ipairs(PRESTIGE_LEVELS) do check(Prestige.level_number(level) == place and Prestige.level_index(level) == place, 'authored ' .. level .. ' is shown as level ' .. place) end
-check(Prestige.level_number(30) == 30, 'the debug arena keeps its own number')
-check(Prestige.is_boss(PRESTIGE_LEVELS[5]) and Prestige.is_boss(PRESTIGE_LEVELS[10]) and not Prestige.is_boss(PRESTIGE_LEVELS[4]), 'each track ends with its boss')
-check(Prestige.level_boss(6) == 'Stompy' and Prestige.level_boss(11) == 'Dragon' and Prestige.level_boss(3) == nil, 'two of them bosses')
-check(PRESTIGE_LEVEL_WAVES == 3 and Prestige.level_waves(1) == 3 and Prestige.level_waves(2) == 3 and Prestige.level_waves(10) == 3 and Prestige.level_waves(6) == 1 and Prestige.level_waves(11) == 1, 'three waves a level, one on a boss level')
+check(#PRESTIGE_LEVEL_ROWS == 4, 'four rows')
+for r = 1, 4 do check(#PRESTIGE_LEVEL_ROWS[r] == 5, 'of five') end
+check(table.concat(PRESTIGE_LEVELS, ',') == '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20', 'places 1 to 20 are levels 1 to 20')
+for place, level in ipairs(PRESTIGE_LEVELS) do check(Prestige.level_number(level) == place and Prestige.level_index(level) == place, 'level ' .. level .. ' is shown as level ' .. place) end
+check(Prestige.level_number(30) == 30 and Prestige.level_index(21) == nil, 'the debug arena keeps its own number; nothing past 20')
+for place = 1, 20 do
+  check(Prestige.is_boss(place) == (place == 10 or place == 20), 'place ' .. place .. (Prestige.is_boss(place) and ' is' or ' is not') .. ' a boss level')
+end
+check(Prestige.level_boss(10) == 'Stompy' and Prestige.level_boss(20) == 'Dragon' and Prestige.level_boss(6) == nil and Prestige.level_boss(11) == nil and Prestige.level_boss(16) == nil, 'Stompy on 10, the Dragon on 20')
+check(Prestige.level_kind(3) == 'intro' and Prestige.level_kind(7) == 'mix' and Prestige.level_kind(10) == 'boss' and Prestige.level_kind(13) == 'intro' and Prestige.level_kind(18) == 'mix', 'introductions, combinations and bosses')
+check(table.concat(Prestige.level_new(3), ',') == 'Small archer' and table.concat(Prestige.level_new(4), ',') == 'Laser' and table.concat(Prestige.level_new(1), ',') == 'Swarmer pack,Tank' and table.concat(Prestige.level_new(15), ',') == 'Pulse walker' and #Prestige.level_new(9) == 0, 'what an introduction brings, by name')
+check(PRESTIGE_LEVEL_WAVES == 3 and Prestige.level_waves(1) == 3 and Prestige.level_waves(2) == 3 and Prestige.level_waves(19) == 3 and Prestige.level_waves(10) == 1 and Prestige.level_waves(20) == 1, 'three waves a level, one on a boss level')
 PRESTIGE_LEVEL_WAVES_BY_LEVEL[4] = 5
 check(Prestige.level_waves(4) == 5 and Prestige.level_waves(5) == 3, 'unless a level is given its own number')
 PRESTIGE_LEVEL_WAVES_BY_LEVEL[4] = nil
-check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.small_archer == nil and LEVEL_SPAWN_POOLS[2].spawn_director.setpoints.small_archer ~= nil, 'no small archers on level 1')
+check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.small_archer == nil and LEVEL_SPAWN_POOLS[3].spawn_director.setpoints.small_archer ~= nil and LEVEL_SPAWN_POOLS[4].spawn_director.setpoints.laser ~= nil, 'level 3 has small archers; level 4 lasers')
 if LEVEL_SPAWN_POOLS then
-  local roster = table.concat(Prestige.level_roster(2), ',')
-  check(roster == 'Swarmer,Small archer,Pulsar', 'the roster is read from the spawn table: ' .. roster)
-  check(#Prestige.level_roster(6) == 0, 'a boss level has none')
+  local roster = table.concat(Prestige.level_roster(4), ',')
+  check(roster == 'Swarmer,Tank,Laser', 'the roster is read from the spawn table: ' .. roster)
+  check(#Prestige.level_roster(10) == 0 and #Prestige.level_roster(20) == 0, 'a boss level has none')
 end
 state = {}
 check(Prestige.level_state(1) == 'open' and Prestige.level_state(2) == 'locked' and Prestige.level_state(7) == 'locked' and Prestige.default_level() == 1, 'a new save has place 1 open, the rest locked')
--- what opens what, by place
+-- what opens what, by place: one chain
 do
-  local need = {[2] = 1, [3] = 2, [4] = 3, [5] = 4, [6] = 1, [7] = 6, [8] = 7, [9] = 8, [10] = 9}
   for place, level in ipairs(PRESTIGE_LEVELS) do
     local req = Prestige.level_requires(level)
-    check((req and Prestige.level_index(req)) == need[place], 'place ' .. place .. ' needs place ' .. tostring(need[place]))
+    check((req and Prestige.level_index(req)) == (place > 1 and place - 1 or nil), 'place ' .. place .. ' needs place ' .. tostring(place - 1))
+    local opens = Prestige.levels_opened_by(level)
+    if place < 20 then check(#opens == 1 and opens[1] == place + 1, 'place ' .. place .. ' opens place ' .. (place + 1))
+    else check(#opens == 0, 'the Dragon opens nothing') end
   end
-  check(table.concat(Prestige.levels_opened_by(1), ',') == '2,7', 'place 1 opens places 2 and 6')
-  check(#Prestige.levels_opened_by(6) == 0 and #Prestige.levels_opened_by(11) == 0, 'the bosses open nothing')
+  check(table.concat(Prestige.levels_opened_by(10), ',') == '11', 'Stompy opens level 11')
 end
 check(Prestige.level_state(99) == 'locked', 'a level not in the list is never open')
 
@@ -297,8 +454,8 @@ do
   local saves = 0
   system = {save_state = function() saves = saves + 1 end}
   r = Prestige.new_run(1)
-  check(Prestige.buy('power') and Prestige.buy('archer_l2') and r.points == 0, 'the level\'s two points buy two nodes')
-  check(not Prestige.buy('archer_a1'), 'and no more')
+  check(Prestige.buy('control_b0') and Prestige.buy('frost') and Prestige.buy('mend') and r.points == 0, 'the level\'s three points buy three nodes')
+  check(not Prestige.buy('spread_b0'), 'and no more')
   Prestige.start_level()
   local run = {level = 1}
   local waves = Prestige.level_waves(1)
@@ -308,11 +465,11 @@ do
     check(r.wave == wave + 1 and Prestige.run == r and r.points == 0 and r.between_waves == nil, 'and the run moves on to the next wave, with no point earned')
   end
   check(saves == 0 and not Prestige.cleared(1), 'nothing is kept until the level is cleared')
-  check(Prestige.has('archer_l2'), 'the tree is the same all level')
+  check(Prestige.has('mend'), 'the tree is the same all level')
   local a = Prestige.wave_cleared(run)
   check(a.level_done and a.wave == waves, 'the last wave clears the level')
-  check(Prestige.cleared(1) and saves == 1 and Prestige.level_state(1) == 'cleared' and Prestige.level_state(2) == 'open' and Prestige.level_state(7) == 'open' and Prestige.level_state(3) == 'locked' and Prestige.level_state(8) == 'locked', 'place 1 is cleared and both tracks open: saved once')
-  check(Prestige.run == nil and Prestige.damage_mult() == 1, 'the run is over and its tree zeroed')
+  check(Prestige.cleared(1) and saves == 1 and Prestige.level_state(1) == 'cleared' and Prestige.level_state(2) == 'open' and Prestige.level_state(6) == 'locked' and Prestige.level_state(3) == 'locked', 'place 1 is cleared and place 2 opens: saved once')
+  check(Prestige.run == nil and not Prestige.has('mend'), 'the run is over and its tree zeroed')
   check(Prestige.last_result.cleared and Prestige.last_result.level == 1, 'the level list is told')
   check(state.prestige.last_level == 1 and Prestige.default_level() == 1, 'the last level played is selected again')
   state.prestige.last_level = nil
@@ -326,27 +483,28 @@ end
 
 -- a boss level is one wave: clearing it clears the level
 do
-  for _, level in ipairs{2, 3} do state.prestige.cleared[level] = true end
-  check(Prestige.level_state(6) == 'locked' and Prestige.level_state(4) == 'open', 'Stompy waits for place 4')
-  state.prestige.cleared[4] = true
-  check(Prestige.level_state(6) == 'open' and Prestige.level_state(8) == 'locked', 'and opens after it; the second track is its own')
-  Prestige.new_run(6)
-  local a = Prestige.wave_cleared({level = 6})
-  check(a.level_done and a.waves == 1 and Prestige.cleared(6) and #Prestige.levels_opened_by(6) == 0, 'one wave and the boss level is cleared')
-  check(Prestige.wave_quota(6, 1) == nil and Prestige.level_points(6) == 6, 'a boss level has no core quota: the boss fight is as it was')
-  for _, level in ipairs{7, 8, 9} do
-    check(Prestige.level_state(Prestige.levels_opened_by(level)[1]) == 'locked', 'the second track opens a step at a time')
+  for level = 2, 8 do state.prestige.cleared[level] = true end
+  check(Prestige.level_state(10) == 'locked' and Prestige.level_state(9) == 'open', 'Stompy waits for place 9')
+  state.prestige.cleared[9] = true
+  check(Prestige.level_state(10) == 'open' and Prestige.level_state(11) == 'locked', 'and opens after it; level 11 after Stompy')
+  Prestige.new_run(10)
+  local a = Prestige.wave_cleared({level = 10})
+  check(a.level_done and a.waves == 1 and Prestige.cleared(10) and Prestige.level_state(11) == 'open', 'one wave and the boss level is cleared, opening level 11')
+  check(Prestige.wave_quota(10, 1) == nil and Prestige.level_points(10) == 9, 'a boss level has no core quota: the boss fight is as it was')
+  for level = 11, 18 do
+    check(Prestige.level_state(level + 1) == 'locked', 'the chain opens a step at a time')
     state.prestige.cleared[level] = true
   end
-  check(Prestige.level_state(10) == 'open' and Prestige.level_state(11) == 'locked', 'the Dragon waits for place 9')
-  state.prestige.cleared[7], state.prestige.cleared[8], state.prestige.cleared[9] = nil, nil, nil
+  check(Prestige.level_state(19) == 'open' and Prestige.level_state(20) == 'locked', 'the Dragon waits for place 19')
+  for level = 7, 18 do state.prestige.cleared[level] = nil end
+  state.prestige.cleared[10] = nil
 end
 
 -- dying ends the run
 do
   r = Prestige.new_run(7)
   Prestige.wave_cleared({level = 7})
-  Prestige.buy('power')
+  Prestige.buy('focus_b0')
   Prestige.run_lost({level = 7})
   check(Prestige.run == nil and not Prestige.cleared(7) and Prestige.level_state(7) == 'open', 'a lost run clears nothing')
   local last = Prestige.last_result
@@ -374,6 +532,20 @@ check(Prestige.run == nil and Prestige.last_result == nil and not Prestige.clear
 check(type(state.prestige) == 'table' and next(state.prestige.cleared) == nil, 'leaving an empty record')
 state = {prestige = {cores = 40, tree = {archer = true}, zones = {1}}}
 check(Prestige.level_state(2) == 'locked' and type(Prestige.progress().cleared) == 'table' and state.prestige.cores == nil, 'a save from before the level list starts over')
+-- a save from the ten-level layout: its levels 1-3 are the same levels, so
+-- they stay cleared; the rest (old 4 and the old bosses on 6 and 11, and
+-- the second track) meant other levels and are dropped
+state = {prestige = {cleared = {[1] = true, [2] = true, [3] = true, [4] = true, [6] = true, [7] = true, [11] = true}, last_level = 7}}
+check(Prestige.cleared(1) and Prestige.cleared(2) and Prestige.cleared(3) and not Prestige.cleared(4) and not Prestige.cleared(6) and not Prestige.cleared(11), 'an old save keeps levels 1-3 cleared, nothing else')
+check(Prestige.level_state(4) == 'open' and Prestige.level_state(5) == 'locked' and state.prestige.last_level == nil and state.prestige.layout == PRESTIGE_SAVE_LAYOUT, 'level 4 is open next; its last level is dropped; it is the new layout now')
+check(Prestige.default_level() == 4, 'and the list selects level 4')
+state = {prestige = {cleared = {[2] = true, [3] = true, [7] = true}, last_level = 2}}
+check(not Prestige.cleared(2) and not Prestige.cleared(3) and Prestige.level_state(2) == 'locked' and state.prestige.last_level == 2, 'only an unbroken start of the chain is kept')
+state = {prestige = {cleared = {[1] = true, [5] = true, [9] = true}, layout = PRESTIGE_SAVE_LAYOUT}}
+check(Prestige.cleared(5) and Prestige.cleared(9), 'a save in the new layout is read as it is')
+check(Prestige.run_current(Prestige.new_run(3)) and not Prestige.run_current({level = 3, tree = {}}) and not Prestige.run_current(nil), 'a run saved in the old layout is not continued')
+Prestige.end_run()
+state = {}
 
 -- difficulty: hp by wave, damage as authored
 Prestige.set_position(1, 1)
@@ -386,15 +558,16 @@ end
 check(Prestige.hp_mult(1, 9) == Prestige.hp_mult(1, 5), 'and no wave past the last')
 Prestige.set_position(4, 3)
 check(math.abs(SCALED_ENEMY_HP(4, 100) - Prestige.authored_hp_fn(4, 100) * PRESTIGE_WAVE_HP * PRESTIGE_WAVE_HP_GROWTH^2) < 1e-6, 'the authored curve is kept under it')
-check(Prestige.hp_mult(7, 1) == Prestige.hp_mult(1, 1) and Prestige.hp_mult(10, 5) == Prestige.hp_mult(2, 5), 'nothing more from level to level')
-check(Prestige.hp_mult(6, 1) == 1.5 and Prestige.hp_mult(11, 3) == 1.5 and PRESTIGE_BOSS_LEVEL_HP == 1.5, 'a boss level: 1.5')
+check(Prestige.hp_mult(7, 1) == Prestige.hp_mult(1, 1) and Prestige.hp_mult(9, 5) == Prestige.hp_mult(2, 5), 'nothing more from level to level')
+check(Prestige.hp_mult(10, 1) == 1.5 and Prestige.hp_mult(20, 3) == 1.5 and PRESTIGE_BOSS_LEVEL_HP == 1.5, 'a boss level: 1.5')
+check(Prestige.hp_mult(6, 1) == 1 and Prestige.hp_mult(16, 1) == 1, 'levels 6 and 16 are ordinary now')
 check(math.abs(PRESTIGE_FIXED_DAMAGE - 0.8) < 1e-9, 'fixed damage follows the first wave\'s hp: 4 at 5, 0.8 at 1')
 
 -- the waves' quotas: 20 cores, 8 more each wave
 check(PRESTIGE_WAVE_QUOTA == 20 and PRESTIGE_WAVE_QUOTA_STEP == 8, 'quota 20, +8 a wave')
 for wave = 1, 3 do check(Prestige.wave_quota(2, wave) == 20 + 8*(wave - 1), 'wave ' .. wave .. ' asks for ' .. (20 + 8*(wave - 1))) end
 check(Prestige.wave_quota(2, 9) == Prestige.wave_quota(2, 3), 'no wave past the last')
-check(Prestige.wave_quota(6, 1) == nil and Prestige.wave_quota(11, 1) == nil and Prestige.wave_quota(30, 1) == nil, 'no quota on a boss level or in the debug arena')
+check(Prestige.wave_quota(10, 1) == nil and Prestige.wave_quota(20, 1) == nil and Prestige.wave_quota(30, 1) == nil and Prestige.wave_quota(16, 1) == 20, 'no quota on a boss level or in the debug arena')
 check(Prestige.wave_plan == nil and PRESTIGE_WAVE_POINTS == nil and PRESTIGE_WAVE_SECONDS == nil and PRESTIGE_PARTY_DPS == nil and PRESTIGE_WAVE_COUNT_GROWTH == nil and PRESTIGE_REVEAL_AT == nil, 'wave budgets and wave points are gone')
 
 -- drops: by class, more for a big enemy by its hp, folded into a few particles
@@ -435,7 +608,7 @@ do
   check(PRESTIGE_WAVE_GROWTH == 1.15 and PRESTIGE_WAVE_HP_GROWTH == 1, 'waves grow by 1.15 in numbers, not in hp')
   check(Prestige.wave_scale(1, 1) == 1 and math.abs(Prestige.wave_scale(1, 2) - 1.15) < 1e-9 and math.abs(Prestige.wave_scale(1, 3) - 1.15^2) < 1e-9, 'wave scale 1, 1.15, 1.3225')
   check(Prestige.wave_scale(1, 99) == Prestige.wave_scale(1, Prestige.level_waves(1)) and Prestige.wave_scale(1, 0) == 1 and Prestige.wave_scale(1, nil) == 1, 'clamped to the level\'s waves')
-  check(Prestige.wave_scale(6, 1) == 1 and Prestige.wave_scale(11, 3) == 1 and Prestige.wave_scale(30, 3) == 1, '1 on a boss level and in the debug arena')
+  check(Prestige.wave_scale(10, 1) == 1 and Prestige.wave_scale(20, 3) == 1 and Prestige.wave_scale(30, 3) == 1, '1 on a boss level and in the debug arena')
   local function caps(level)
     local sp = LEVEL_SPAWN_POOLS[level].spawn_director.setpoints
     local out = {}
@@ -446,14 +619,20 @@ do
     return out
   end
   local c1 = caps(1)
-  check(c1[1].swarm == 5 and c1[2].swarm == 6 and c1[3].swarm == 7, 'level 1: 5, 6 and 7 swarmers alive')
+  check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.swarmer == nil and LEVEL_SPAWN_POOLS[1].spawn_director.crossing, 'level 1: swarmer packs, no loose swarm')
   check(c1[1].tank == 1 and c1[2].tank == 1 and c1[3].tank == 1 and c1[3].small == 0, 'level 1: one tank every wave, no small archers')
   local c2 = caps(2)
-  check(c2[1].swarm == 4 and c2[2].swarm == 5 and c2[3].swarm == 5, 'level 2: 4, 5 and 5 swarmers alive')
-  check(c2[1].tank == 0 and c2[1].small == 1 and c2[2].small == 2 and c2[3].small == 2, 'level 2: no tanks, small archers 1, 2 and 2')
-  local c10 = caps(10)
-  check(c10[1].swarm == 7 and c10[2].swarm == 8 and c10[3].swarm == 9, 'level 10: 7, 8 and 9 swarmers alive')
-  check(c10[1].small == 0, 'and no small archers')
+  check(c2[1].swarm == 5 and c2[2].swarm == 6 and c2[3].swarm == 7, 'level 2: 5, 6 and 7 swarmers alive')
+  check(c2[1].tank == 1 and c2[3].tank == 1, 'and a tank')
+  local c3 = caps(3)
+  check(c3[1].swarm == 4 and c3[2].swarm == 5 and c3[3].swarm == 5, 'level 3: 4, 5 and 5 swarmers alive')
+  check(c3[1].small == 1 and c3[2].small == 2 and c3[3].small == 2 and c3[1].tank == 0, 'level 3: small archers 1, 2 and 2, no tanks')
+  local c4 = caps(4)
+  check(c4[1].swarm == 4 and c4[3].swarm == 5 and c4[1].tank == 1 and c4[2].tank == 1 and c4[3].tank == 2 and c4[1].small == 0, 'level 4: 4 to 5 swarmers, tanks 1, 1 and 2')
+  local l3 = LEVEL_SPAWN_POOLS[4].spawn_director.setpoints.laser
+  check(Prestige.slot_cap(l3, 1) == 1 and Prestige.slot_cap(l3, 1.15) == 1 and Prestige.slot_cap(l3, 1.15^2) == 2, 'and lasers 1, 1 and 2')
+  local c11 = caps(11)
+  check(c11[1].swarm == 4 and c11[2].swarm == 5 and c11[3].swarm == 5 and c11[1].small == 0, 'level 11: 4, 5 and 5 swarmers alive')
   check(Prestige.slot_cap(4, 1.15) == 4 and Prestige.slot_cap(4, 1.15^2) == 5 and Prestige.slot_cap(1, 1) == 1 and Prestige.slot_cap(2, 1.15) == 2, 'a slot grows only when the scaled setpoint reaches the next one')
   check(Prestige.slot_cap(20, 1.25) == 25, 'whole numbers count exactly')
   check(Prestige.swarm_cap(1, 1) == PRESTIGE_SWARM_MIN and PRESTIGE_SWARM_MIN == 3 and Prestige.swarm_cap(15, 100) == PRESTIGE_MAX_ALIVE and Prestige.slot_cap(3, 1000) == PRESTIGE_MAX_ALIVE, 'never fewer than the floor, never more than the overall cap')
@@ -466,11 +645,14 @@ do
     for slot, sp in pairs(d.setpoints) do
       n = n + ((slot == 'swarmer') and Prestige.swarm_cap(sp, s) or Prestige.slot_cap(sp, s))
     end
-    if d.crossing then n = n + Prestige.slot_cap(d.crossing.packs * d.crossing.size[2], s) end
+    -- (CROSSING_DEFAULTS in spawnmanager.lua: two packs of up to 12)
+    if d.crossing then n = n + Prestige.slot_cap((d.crossing.packs or 2) * (d.crossing.size or {8, 12})[2], s) end
     return n
   end
-  for _, level in ipairs{1, 2, 3, 4, 7, 8, 9, 10} do
-    check(alive_at(level, 3) > alive_at(level, 1), 'level ' .. level .. ' sends more on its last wave than its first')
+  for _, level in ipairs(PRESTIGE_LEVELS) do
+    if not Prestige.is_boss(level) then
+      check(alive_at(level, 3) > alive_at(level, 1), 'level ' .. level .. ' sends more on its last wave than its first')
+    end
   end
 end
 
@@ -489,21 +671,115 @@ do
     return out
   end
   local function near(a, b) return math.abs(a - b) < 1e-9 end
-  local dmg, aspd, crit, heft = totals('damage', 'dmg'), totals('aspd', 'aspd'), totals('crit', 'crit_chance'), totals('heft', 'flat_dmg')
-  check(near(dmg[1], 0.2) and near(dmg[2], 0.4) and near(dmg[3], 0.6), 'Power: 1.2, 1.4 and 1.6 times the damage')
-  check(near(aspd[1], 0.15) and near(aspd[2], 0.3) and near(aspd[3], 0.45), 'Swift: 1.15, 1.3 and 1.45 times the attacks')
-  check(near(crit[1], 0.2) and near(crit[2], 0.5) and near(crit[3], 1), 'Precision (off the tree for now): every hit a crit with all three')
-  check(near(heft[1], 8) and near(heft[3], 40), 'Heft (off the tree for now) as before')
+  local dmg, crit, heft = totals('damage', 'dmg'), totals('crit', 'crit_chance'), totals('heft', 'flat_dmg')
+  check(near(dmg[1], 0.2) and near(dmg[2], 0.4) and near(dmg[3], 0.6), 'Power (off the tree): 1.2, 1.4 and 1.6 times the damage')
+  -- the fillers: small next to a notable, and one damage bead stays under
+  -- the level-1 swarmer's breakpoint (three arrows) while two cross it
+  check(PRESTIGE_FILLER.damage == 0.05 and PRESTIGE_FILLER.move == 0.05, 'beads are +5% damage or +5% move speed')
+  check(PRESTIGE_FILLER.damage * 4 <= PRESTIGE_SET_PIECES.crit.amounts[1] + 1e-9 and PRESTIGE_FILLER.damage * 4 <= PRESTIGE_FOCUS.per_stack * PRESTIGE_FOCUS.stacks + 1e-9, 'a bead is a quarter of a notable or less')
+  check(2 * 16.5 * (1 + PRESTIGE_FILLER.damage) < 35 and 2 * 16.5 * (1 + 2 * PRESTIGE_FILLER.damage) >= 35, 'one damage bead leaves a swarmer at three arrows, two make it two')
+  check(Prestige.NODE.focus_b1.name == '+5% damage' and Prestige.NODE.frenzy_b1.name == '+5% move speed' and Prestige.NODE.out_se_s.name == '+5% move speed', 'and say so')
+  check(near(crit[1], 0.2) and near(crit[2], 0.5) and near(crit[3], 1), 'Precision: one node is a 20% crit chance')
+  check(near(heft[1], 8) and near(heft[3], 40), 'Heft (off the tree) as before')
   check(ITEM_SETS.damage.descriptions[1] == '+20% damage' and ITEM_SETS.damage.descriptions[3] == '+20% damage', 'and the tooltips say the new numbers')
-  check(ITEM_SETS.aspd.descriptions[2] == '+15% attack speed' and ITEM_SETS.heft.descriptions[1] == '+8 damage on every hit', 'for every retuned set')
+  check(ITEM_SETS.aspd.bonuses[1].stats.aspd == 1 and ITEM_SETS.aspd.descriptions[1] == '+5% attack speed', 'Swift is left as the game has it: no node uses it')
+  check(ITEM_SETS.heft.descriptions[1] == '+8 damage on every hit', 'for every retuned set')
   check(ITEM_SETS.fire.descriptions[1] == 'Hits set enemies alight: +60 burn damage over 5 seconds', 'fire says what it does')
   check(near(ITEM_SETS['repeat'].bonuses[1].stats.repeat_attack_chance * ITEM_STATS.repeat_attack_chance.increment, 0.2), 'Repeat: a fifth of all attacks')
   check(ITEM_SETS['repeat'].descriptions[1] == '20% chance to repeat every attack', 'and says so')
   check(RESONANCE_DAMAGE_PER_ELEMENT == 0.5 and ITEM_SETS.resonance.descriptions[1]:find('+50%%'), 'rare nodes read their retuned constants')
-  check(BLOODLUST_ASPD_BOOST_PER_STACK == 0.08, 'Bloodlust is as the game has it')
-  -- no arm is made of a set that kills nothing
-  for _, u in ipairs(Prestige.UNITS) do
-    for _, arm in ipairs{u.arm_a, u.arm_b} do check(arm ~= 'cold' and arm ~= 'range_set', u.key .. ' has no dead arm') end
+  check(BLOODLUST_ASPD_BOOST_PER_STACK == 0.05 and MAX_STACKS_BLOODLUST == 5, 'Bloodlust: +5% a kill, five stacks (1.25 at most)')
+  check(Prestige.NODE.bloodlust.text:find('+5% attack speed', 1, true) and Prestige.NODE.bloodlust.text:find('(+25%)', 1, true), 'and says so')
+  check(Prestige.NODE.storm.text:find('8 damage', 1, true) and Prestige.NODE.storm.text:find('up to 4 enemies', 1, true), 'Storm says its chain: ' .. Prestige.NODE.storm.text)
+  -- the numbers the procs hold themselves are the ones the tooltips say
+  local function source(path)
+    local f = assert(io.open(path, 'rb')); local text = f:read('*a'):gsub('\r\n', '\n'); f:close(); return text
+  end
+  local function between(text, first, last)
+    local a = assert(text:find(first, 1, true), first)
+    return text:sub(a, assert(text:find(last, a + 1, true), last) - 1)
+  end
+  local procs, objects = source('procs/procs.lua'), source('objects.lua')
+  local P = PRESTIGE_PROC_NUMBERS
+  local function says(text, s, what) check(text:find(s, 1, true) ~= nil, what .. ': the game has "' .. s .. '"') end
+  local splash = between(procs, 'Proc_Splash = Proc:extend()', 'Proc_SplashSizeBoost = Proc:extend()')
+  says(splash, 'args.radius or ' .. P.splash_radius, 'Splash radius')
+  says(splash, 'args.damageMulti or ' .. P.splash_damage, 'Splash damage')
+  says(between(procs, 'Proc_SplashSizeBoost = Proc:extend()', 'Proc_SplashSizeBoost2'), 'self.radiusMulti = ' .. P.splash_wide, 'Wide splash')
+  says(between(procs, 'Proc_Multishot = Proc:extend()', 'function Proc_Multishot:get_damage_multi'), 'self.damageMulti = ' .. P.multishot_damage, 'Multi-Shot')
+  says(between(procs, 'Proc_MultishotFullDamage = Proc:extend()', 'Proc_Overkill'), 'self.damageMulti = ' .. P.volley_damage, 'Volley')
+  says(between(procs, 'function Proc_Shock:get_chance', 'function Proc_Shock:get_max_targets'), 'return ' .. P.storm_chance, 'Storm chance')
+  says(source('helper/spells/v2/chain_spell.lua'), 'max_chains = SHOCK_MAX_CHAINS', 'Storm chains SHOCK_MAX_CHAINS')
+  local curse = between(procs, 'Proc_Curse = Proc:extend()', 'Proc_CurseHeal = Proc:extend()')
+  says(curse, 'self.seek_radius = ' .. P.curse_seek, 'Curse reach')
+  says(curse, 'self.baseTickInterval = ' .. P.curse_every, 'Curse interval')
+  says(curse, 'self.data.radius or ' .. P.curse_radius, 'Curse radius')
+  says(between(objects, 'function Unit:curse(from)', 'function Unit:start_backswing'), 'duration = ' .. P.curse_seconds .. ', damage_taken = 0, stats = {percent_def = -' .. P.curse_armour .. '}', 'Curse duration and armour')
+  local nova = between(procs, 'Proc_Frostnova = Proc:extend()', 'function Proc_Frostnova:get_living_troops')
+  says(nova, 'self.data.radius or ' .. P.nova_trigger, 'Frost Nova trigger')
+  says(nova, 'self.data.radius_boost or ' .. (P.nova_radius - P.nova_trigger), 'Frost Nova radius')
+  says(nova, 'self.baseCooldown = ' .. P.nova_every, 'Frost Nova cooldown')
+  says(nova, 'self.data.procDelay or ' .. P.nova_delay, 'Frost Nova delay')
+  says(between(procs, 'Proc_Bloodlust = Proc:extend()', 'function Proc_Bloodlust:onKill'), 'self.data.buffDuration or ' .. P.bloodlust_seconds, 'Bloodlust duration')
+
+  -- Focus: marks add up, stop at the cap, and fall off; nothing without it
+  do
+    local F = PRESTIGE_FOCUS
+    local troop = Prestige.troop_rules({character = 'archer'})
+    check(troop.focus_max_stacks == 0 and not troop.giant_slayer and not troop.curse_damage and not troop.party_hit_rules, 'with no run, a troop has no hit rules (and apply_hit never asks)')
+    local run = Prestige.new_run(1)
+    run.points = 100
+    troop = Prestige.troop_rules({character = 'archer'})
+    check(not troop.party_hit_rules, 'nor with only the Archer held')
+    check(Prestige.buy('focus_b0') and Prestige.buy('focus'), 'Focus bought')
+    troop = Prestige.troop_rules({character = 'archer'})
+    check(troop.party_hit_rules and troop.focus_max_stacks == F.stacks, 'a troop with Focus has its marks: ' .. troop.focus_max_stacks)
+    local enemy = {max_hp = 1000, buffs = {}}
+    local got = {}
+    for i = 1, 7 do got[i] = Prestige.party_hit(enemy, 100, troop, true, i * 0.5) end
+    check(near(got[1], 100) and near(got[2], 105) and near(got[3], 110) and near(got[4], 115) and near(got[5], 120), 'each arrow hits 5% harder than the last: ' .. table.concat(got, ', '))
+    check(near(got[6], 120) and near(got[7], 120) and enemy.focus_stacks == 4, 'and stops at four marks: +20%')
+    check(near(Prestige.party_hit(enemy, 50, troop, false, 4), 60) and enemy.focus_stacks == 4, 'a splash or a chain feels the marks and adds none')
+    check(Prestige.focus_marks(enemy, 3.5 + F.seconds - 0.01) == 4 and Prestige.focus_marks(enemy, 3.5 + F.seconds + 0.01) == 0, 'they fall off ' .. F.seconds .. ' s after the last arrow')
+    check(near(Prestige.party_hit(enemy, 100, troop, true, 3.5 + F.seconds + 0.01), 100) and enemy.focus_stacks == 1, 'and the next arrow starts over')
+    check(Prestige.buy('focus_deep'), 'Deep focus bought')
+    troop = Prestige.troop_rules({character = 'archer'})
+    check(troop.focus_max_stacks == F.stacks + F.deep_stacks, 'eight marks with Deep focus')
+    enemy = {max_hp = 1000, buffs = {}}
+    local last
+    for i = 1, 12 do last = Prestige.party_hit(enemy, 100, troop, true, i * 0.2) end
+    check(near(last, 140) and enemy.focus_stacks == 8, 'a boss under steady fire takes 1.4 times: ' .. last)
+    -- the arithmetic the numbers were picked by
+    local function arrows(hp, per_arrow, cap)
+      local e, t, n = {max_hp = hp, buffs = {}}, {focus_max_stacks = cap}, 0
+      local left = hp
+      while left > 1e-9 do n = n + 1; left = left - Prestige.party_hit(e, per_arrow, t, true, n * 0.2) end
+      return n
+    end
+    check(arrows(35, 16.5, 0) == 3 and arrows(35, 16.5, 4) == 3, 'a swarmer still takes three arrows: Focus is not for the swarm')
+    check(arrows(56, 13.2, 0) == 5 and arrows(56, 13.2, 4) == 4, 'a tank takes four arrows, not five')
+    check(arrows(196, 13.2, 0) == 15 and arrows(196, 13.2, 4) == 13 and arrows(196, 13.2, 8) == 12, 'a laser 13 (12 with Deep focus), not 15')
+    -- an enemy nobody marks keeps no fields
+    local other = {max_hp = 10, buffs = {}}
+    check(Prestige.party_hit(other, 10, {}, true, 1) == 10 and other.focus_stacks == nil, 'a troop without Focus leaves no marks')
+
+    -- Giant slayer: +25% against enemies of five swarmers' hp or more
+    Prestige.set_position(1, 1)
+    check(near(Prestige.giant_hp, 5 * 35), 'on level 1 a big enemy has 175 hp or more: ' .. Prestige.giant_hp)
+    local giant = {giant_slayer = true}
+    check(near(Prestige.party_hit({max_hp = 196, buffs = {}}, 100, giant, true, 1), 125) and near(Prestige.party_hit({max_hp = 56, buffs = {}}, 100, giant, true, 1), 100), 'a laser takes +25%, a tank nothing')
+    Prestige.set_position(10, 1)
+    check(Prestige.giant_hp > 5 * 35, 'the line rises with the level\'s hp: ' .. Prestige.giant_hp)
+    Prestige.set_position(1, 1)
+    -- Curse: cursed enemies take +20% from the party
+    local curser = {curse_damage = true}
+    check(near(Prestige.party_hit({max_hp = 35, buffs = {curse = {}}}, 16.5, curser, true, 1), 19.8) and near(Prestige.party_hit({max_hp = 35, buffs = {}}, 16.5, curser, true, 1), 16.5), 'a cursed swarmer takes 19.8 an arrow: two arrows, not three')
+    check(Prestige.buy('control_b0') and Prestige.buy('frost') and Prestige.buy('control_b1') and Prestige.buy('control_b2') and Prestige.buy('frost_nova') and Prestige.buy('out_s_sw') and Prestige.buy('curse') and Prestige.troop_rules({character = 'archer'}).curse_damage, 'Curse held, troops know it')
+    -- they multiply
+    local all = {focus_max_stacks = 4, giant_slayer = true, curse_damage = true}
+    local boss = {max_hp = 5000, buffs = {curse = {}}, focus_stacks = 4, focus_until = 10}
+    check(near(Prestige.party_hit(boss, 100, all, true, 1), 100 * 1.2 * 1.25 * 1.2), 'Focus, Giant slayer and Curse multiply')
+    Prestige.end_run()
   end
   -- fixed damage is scaled once, and only where the game defines it
   ORBITAL_DAMAGE, TURRET_DAMAGE, SHOCK_PROC_DAMAGE = 8, 9, 10

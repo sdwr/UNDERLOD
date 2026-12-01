@@ -23,7 +23,9 @@ fg, bg, yellow, red, green, blue, orange, purple, brown, grey, black, white =
 character_colors = {archer = yellow[0], sword = white[0], shotgun = orange[0], laser = blue[0]}
 modal_transparent = {r = 0, g = 0, b = 0, a = .5}
 
-local function make_font(size) return {h = size, is_font = true, get_text_width = function(self, t) assert(type(t) == 'string'); return #t * size * 0.5 end} end
+-- as tall as LÖVE makes the game's fonts: ascent plus descent, 1.2 to 1.22
+-- times the size (assets/fonts' hhea tables)
+local function make_font(size) return {h = math.floor(size * 1.22 + 0.5), is_font = true, get_text_width = function(self, t) assert(type(t) == 'string'); return #t * size * 0.5 end} end
 local font = make_font(8)
 pixul_font, fat_font = font, font
 local fonts_made = {}
@@ -115,7 +117,7 @@ Create_Blank_Save_Data = function() return {level = 1, units = {}, gold = 0, pre
 Save_Run = function(d) system.save_run(d) end
 Get_Basic_Unit = function(c) return {character = c, level = 1, xp = 0, items = {}} end
 UNIT_LEVEL_TO_NUMBER_OF_TROOPS = {[1] = 2, [2] = 3, [3] = 4}
-Is_Boss_Level = function(l) return (l == 6 and 'stompy') or (l == 11 and 'dragon') or nil end
+Is_Boss_Level = function(l) return (l == 10 and 'stompy') or (l == 20 and 'dragon') or nil end
 -- the real levels, so the panel's roster lines are the ones the game shows
 dofile('spawns/levelmanager.lua')
 SCALED_ENEMY_HP = function(level, base) return base end
@@ -162,11 +164,11 @@ end
 local function check_layout(where, min_scale)
   local L = screen:layout()
   local cols, rows = #PRESTIGE_LEVEL_ROWS[1], #PRESTIGE_LEVEL_ROWS
-  check(cols == 5 and rows == 2 and #L.tiles == 10, where .. ': two rows of five tiles')
+  check(cols == 5 and rows == 4 and #L.tiles == 20, where .. ': four rows of five tiles')
   for i, a in ipairs(L.tiles) do
     check(a.place == i and a.level == PRESTIGE_LEVELS[i] and a.row == math.floor((i - 1) / 5) + 1 and a.col == (i - 1) % 5 + 1, where .. ': tile ' .. i .. ' is in its row and column')
     check(a.x >= L.grid_x - 0.01 and a.x + a.w <= L.grid_x + L.grid_w + 0.01 and a.y >= L.head_y + L.head_h and a.y + a.h <= L.py, where .. ': tile ' .. i .. ' is inside the grid, above the details')
-    check(a.w >= 100 and a.h >= 100 and a.h <= a.w + 0.01 and a.h >= 0.85 * a.w, where .. ': tile ' .. i .. ' is square-ish and big enough to click (' .. a.w .. 'x' .. a.h .. ')')
+    check(a.w >= 100 and a.h >= 90 and a.h <= 0.92 * a.w + 0.01 and a.h >= 0.75 * a.w, where .. ': tile ' .. i .. ' is square-ish and big enough to click (' .. a.w .. 'x' .. a.h .. ')')
     for j, b in ipairs(L.tiles) do
       if i < j then
         local apart = a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
@@ -174,7 +176,32 @@ local function check_layout(where, min_scale)
       end
     end
   end
-  check(L.tiles[6].x == L.tiles[1].x and L.tiles[6].y > L.tiles[1].y + L.tiles[1].h, where .. ': the second track is under the first')
+  for r = 2, rows do
+    local first, above = L.tiles[(r - 1) * 5 + 1], L.tiles[(r - 2) * 5 + 1]
+    check(first.x == above.x and first.y >= above.y + above.h + 10 * L.u, where .. ': row ' .. r .. ' is under row ' .. (r - 1) .. ', with room for a link')
+  end
+  check(Prestige.level_boss(L.tiles[10].level) == 'Stompy' and Prestige.level_boss(L.tiles[20].level) == 'Dragon' and L.tiles[10].col == 5 and L.tiles[20].col == 5, where .. ': the bosses end rows 2 and 4')
+  -- every tile's words fit inside it
+  do
+    local labels = 0
+    local real = graphics.print
+    graphics.print = function(t, f, x, y, ...)
+      if y < L.grid_bottom and x < L.grid_x + L.grid_w and (t:find('^New: ') or t == '3 waves' or t == 'Stompy' or t == 'Dragon' or t:match('^%d+$')) then
+        local inside = false
+        for _, tile in ipairs(L.tiles) do
+          if x >= tile.x + 2*L.u and x + f:get_text_width(t) <= tile.x + tile.w - 2*L.u and y >= tile.y and y + f.h <= tile.y + tile.h then inside = true end
+        end
+        check(inside, where .. ': "' .. t .. '" fits its tile')
+        labels = labels + 1
+      end
+      return real(t, f, x, y, ...)
+    end
+    frame()
+    graphics.print = real
+    check(labels >= 40, where .. ': every tile has its number and its line (' .. labels .. ')')
+  end
+  check(L.details_h and L.ph >= L.details_h - 0.01, where .. ': the details box is as tall as its lines need (' .. L.ph .. ' for ' .. L.details_h .. ')')
+  print(where .. ': tiles ' .. string.format('%.0f x %.0f', L.tiles[1].w, L.tiles[1].h) .. ', details ' .. string.format('%.0f x %.0f', L.pw, L.ph) .. ', tree pane ' .. string.format('%.0f x %.0f', L.tree_w, L.tree_h))
   check(L.grid_w >= 0.44 * (L.bw - 28*L.u) and L.grid_w <= 0.52 * (L.bw - 28*L.u), where .. ': the grid has about half the width')
   check(L.px == L.grid_x and L.py >= L.grid_bottom and L.py + L.ph <= L.by + L.bh and L.px + L.pw < L.tree_x, where .. ': the details are under the grid, inside the page, clear of the tree')
   check(L.start_x >= L.px and L.start_x + L.start_w <= L.px + L.pw and L.start_y > L.points_y and L.start_y + L.start_h <= L.py + L.ph and L.toast_y + 40*L.u <= L.info_y and L.info_y + 60*L.u <= L.py + L.ph, where .. ': Start level, the toast and the notes are in the details, in that order')
@@ -244,17 +271,20 @@ frame(60)
 check(pointer_shown == true, 'the system pointer is shown over the page')
 check(texts['Levels'] and texts['Pick a level, spend its points on the tree, and start.'], 'it has its title and note')
 for i = 1, #PRESTIGE_LEVELS do check(texts[tostring(i)], 'place ' .. i .. ' has a tile') end
-check(not texts['11'], 'tiles show places, not authored numbers')
-check(texts['Stompy'] and texts['Dragon'] and texts['3 waves'], 'boss tiles say their boss, the rest their waves')
-check(screen.selected == 1 and Prestige.run and Prestige.run.level == 1 and Prestige.run.points == 2 and not Prestige.run.started, 'place 1 is selected, with a fresh tree and its two points')
-check(texts['Level 1'] and texts['Swarmer, Tank'] and texts[' of 2 points left'] and texts['Start level'], 'the panel shows the level, what it sends, its points and Start level')
+check(texts['20'] and not texts['21'], 'twenty tiles')
+check(texts['Stompy'] and texts['Dragon'] and texts['3 waves'], 'boss tiles say their boss, combination tiles their waves')
+check(texts['New: Laser'] and texts['New: Swarmer pack & Tank'] and texts['New: Pulse walker'] and texts['New: Small archer'] and not texts['New: Crossing pack'], 'introduction tiles say what they bring')
+check(screen.selected == 1 and Prestige.run and Prestige.run.level == 1 and Prestige.run.points == 3 and not Prestige.run.started, 'place 1 is selected, with a fresh tree and its three points')
+check(texts['Level 1'] and texts['Tank, Swarmer pack'] and texts[' of 3 points left'] and texts['Start level'], 'the panel shows the level, what it sends, its points and Start level')
 check(next(saved_run) == nil, 'a selection made for the player is not saved')
-check(texts['Clearing it opens levels 2 and 6.'], 'the details say what clearing it opens')
+check(texts['Clearing it opens level 2.'], 'the details say what clearing it opens')
+check(texts['New here: Swarmer pack and Tank.'], 'and what the level brings')
 local q = {}
 for w = 1, Prestige.level_waves(1) do q[w] = tostring(Prestige.wave_quota(1, w)) end
 check(texts[#q .. ' waves: collect ' .. table.concat(q, ', ', 1, #q - 1) .. ' and ' .. q[#q] .. ' cores.'], 'and what its waves ask')
 local s = check_layout('1920x1080', 1.0)
-check(s == TREE_VIEW_MAX_SCALE and TREE_VIEW_MAX_SCALE == 1.5, 'the tree is drawn at its most, 1.5, on a 1920x1080 window')
+print('tree scale at 1920x1080: ' .. s)
+check(s >= 1.25 and s < TREE_VIEW_MAX_SCALE and TREE_VIEW_MAX_SCALE == 1.5, 'the tree is drawn at about 1.3 on a 1920x1080 window: ' .. s)
 for _, n in ipairs(Prestige.NODES) do check(screen.tree:node_alpha(n.id) == 1, 'the whole tree is up: ' .. n.id) end
 
 -- a locked level refuses
@@ -265,24 +295,27 @@ frame(5)
 check(not screen.pointer_hand, 'and is not shown as clickable')
 
 -- the tree in the panel
-point_at_node('power'); frame(2)
-check(screen.tree.hovered and screen.tree:tooltip_lines(screen.tree.hovered)[1].text == '+20% damage', 'the first node has its tooltip')
-check(screen.tree:tooltip_lines(screen.tree.hovered)[3].text == '1 point', 'which says its price')
-check(screen.pointer_hand, 'and is shown as clickable')
-click_node('archer_haste')
-check(not Prestige.has('archer_haste') and played.deny == 2 and screen.tree.toast.text == '+20% damage comes first', 'nothing before the first node')
-click_node('power'); check(Prestige.has('power') and played.nodeBig == 1 and Prestige.points() == 1, 'the first node is bought, with its sound')
-check(saved_run.level == 1 and saved_run.prestige_run.tree.power == true and saved_run.prestige_run.points == 1 and not saved_run.prestige_run.started, 'and the selection is saved with it')
-click_node('archer_a1'); check(Prestige.has('archer_a1') and played.node == 1 and Prestige.points() == 0, 'a bead is bought, with its sound')
-click_node('archer_haste')
-check(not Prestige.has('archer_haste') and played.deny == 3 and screen.tree.toast.text == 'No points left', 'with no point left a node is refused, with a sound and a reason')
-click_node('archer_a1'); check(not Prestige.has('archer_a1') and played.click and Prestige.points() == 1, 'a held node is handed back for its point')
-check(saved_run.prestige_run.tree.archer_a1 == nil, 'and the run is saved without it')
-click_node('power'); check(Prestige.has('power') and screen.tree.toast.text == 'Always kept', 'the first node is kept')
-click_node('archer_b1'); check(Prestige.has('archer_b1') and Prestige.points() == 0, 'a bead of the other arm is bought')
+check(Prestige.has('archer') and Prestige.points() == 3, 'the Archer is held before anything is bought, the level\'s three points to spend')
+point_at_node('frenzy_b0'); frame(2)
+check(screen.tree.hovered and screen.tree:tooltip_lines(screen.tree.hovered)[1].text == '+5% move speed', 'the bead on the way to Bloodlust has its tooltip')
+check(#screen.tree:tooltip_lines(screen.tree.hovered) == 3 and screen.tree:tooltip_lines(screen.tree.hovered)[3].text == 'Click to buy', 'three short lines, the last what a click does')
+check(screen.pointer_hand, 'and is shown as clickable: nothing comes first')
+click_node('bloodlust')
+check(not Prestige.has('bloodlust') and played.deny == 2 and screen.tree.toast.text == 'Not connected', 'a node further out waits for the one before it')
+click_node('frenzy_b0'); check(Prestige.has('frenzy_b0') and played.node == 1 and Prestige.points() == 2, 'the bead is bought, with the small sound')
+check(saved_run.level == 1 and saved_run.prestige_run.tree.frenzy_b0 == true and saved_run.prestige_run.points == 2 and not saved_run.prestige_run.started, 'and the selection is saved with it')
+click_node('bloodlust'); check(Prestige.has('bloodlust') and played.nodeBig == 1 and Prestige.points() == 1, 'then Bloodlust, with its sound')
+click_node('frenzy_b1'); check(Prestige.has('frenzy_b1') and played.node == 2 and Prestige.points() == 0, 'then the bead before Point blank')
+click_node('in_nw')
+check(not Prestige.has('in_nw') and played.deny == 3 and screen.tree.toast.text == 'No points left', 'with no point left a node is refused, with a sound and a reason')
+click_node('frenzy_b1'); check(not Prestige.has('frenzy_b1') and played.click and Prestige.points() == 1, 'a held node is handed back for its point')
+check(saved_run.prestige_run.tree.frenzy_b1 == nil, 'and the run is saved without it')
+click_node('archer'); check(Prestige.has('archer') and screen.tree.toast.text == 'Always kept', 'the Archer is kept')
+click_node('in_sw'); check(Prestige.has('in_sw') and Prestige.points() == 0, 'the bead across towards Frost is bought')
 for _, n in ipairs(Prestige.NODES) do point_at_node(n.id); frame(2) end
 input.lctrl.down = true; input.g.pressed = true; frame(); input.lctrl.down = false
 check(Prestige.points() == 1, 'ctrl+g gives a point')
+click_node('frost'); check(Prestige.has('frost') and Prestige.points() == 0, 'and it buys Frost, the first notable of another branch')
 
 -- the options menu
 input.escape.pressed = true; frame(); check(screen.paused, 'escape opens options')
@@ -294,8 +327,8 @@ click_start()
 check(transition and screen.transitioning and played.level == 1, 'Start level starts the transition')
 transition.transition_action()
 check(went and went.name == 'world_manager' and went.data.level == 1 and went.data.prestige_run.started and went.data.prestige_run.wave == 1, 'into level 1, started, at its first wave')
-check(#went.data.units == 1 and went.data.units[1].character == 'archer' and went.data.units[1].troop_count == 3 and #went.data.units[1].items == 1 and went.data.units[1].items[1].sets[1] == 'aspd', 'with the party the tree gives')
-check(went.data.prestige_run == Prestige.run and Prestige.points() == 1 and Prestige.has('power'), 'and the tree as bought, a point unspent')
+check(#went.data.units == 1 and went.data.units[1].character == 'archer' and went.data.units[1].troop_count == 3 and #went.data.units[1].items == 2 and went.data.units[1].items[1].sets[1] == 'bloodlust' and went.data.units[1].items[2].sets[1] == 'cold', 'with the party the tree gives')
+check(went.data.prestige_run == Prestige.run and Prestige.points() == 0 and Prestige.has('frost') and Prestige.has('in_sw'), 'and the tree as bought')
 check(saved_run.prestige_run.started and saved_run.level == 1, 'the started run is saved')
 screen:on_exit()
 check(pointer_shown == false, 'the system pointer is hidden again on the way out')
@@ -307,35 +340,71 @@ state.prestige.cleared[1] = true
 Prestige.last_result = {level = 1, wave = 3, waves = 3, cleared = true}
 saved_run = {}
 open_screen()
-check(Prestige.last_result == nil and texts['Level 1 cleared. Levels 2 and 6 are open.'], 'the list says the level was cleared and what it opened')
+check(Prestige.last_result == nil and texts['Level 1 cleared. Level 2 is open.'], 'the list says the level was cleared and what it opened')
 check(screen.selected == 1, 'the last level played is selected again')
 do
-  local lines, lit = 0, 0
-  local real_line = graphics.line
-  graphics.line = function(x1, y1, x2, y2, c, lw) lines = lines + 1; if lw >= 2.5*screen.L.u - 1e-9 then lit = lit + 1 end; return real_line(x1, y1, x2, y2, c, lw) end
+  local lines, lit, elbows = 0, 0, {}
+  local real_line, real_polyline = graphics.line, graphics.polyline
+  graphics.line = function(x1, y1, x2, y2, c, lw)
+    lines = lines + 1; if lw >= 2.5*screen.L.u - 1e-9 then lit = lit + 1 end
+    check(y1 == y2, 'a link along a row is level')
+    return real_line(x1, y1, x2, y2, c, lw)
+  end
+  graphics.polyline = function(c, lw, pts) lines = lines + 1; elbows[#elbows + 1] = pts; return real_polyline(c, lw, pts) end
   screen:draw_links(screen.L, 1)
-  graphics.line = real_line
-  check(lines == 9 and lit == 2, 'nine links between the tiles, the two to the open levels lit (' .. lines .. ', ' .. lit .. ')')
+  graphics.line, graphics.polyline = real_line, real_polyline
+  check(lines == 19 and lit == 1, 'nineteen links along the chain, the one to the open level lit (' .. lines .. ', ' .. lit .. ')')
+  -- the three from the end of a row to the start of the next: down from
+  -- tile 5 (10, 15), across under the row, down into tile 6 (11, 16)
+  check(#elbows == 3, 'three links between rows')
+  local T = screen.L.tiles
+  for i, pts in ipairs(elbows) do
+    local from, to = T[i * 5], T[i * 5 + 1]
+    check(pts[1] == from.x + from.w/2 and pts[2] == from.y + from.h and pts[#pts - 1] == to.x + to.w/2 and pts[#pts] == to.y, 'link ' .. i .. ' runs from the end of row ' .. i .. ' to the start of the next')
+    check(pts[4] > from.y + from.h and pts[4] < to.y and pts[4] == pts[6], 'through the gap between the rows')
+  end
 end
 click(2)
 check(screen.selected == 2 and Prestige.run.level == 2 and Prestige.run.points == 3 and texts['Level 2'], 'place 2 is selected, with three points')
 frame(60)
-check(texts['Swarmer, Small archer, Pulsar'], 'its roster line')
-click_node('power'); check(Prestige.points() == 2, 'a node is bought there')
-click(7)
-check(screen.selected == 7 and Prestige.run.level == 7 and Prestige.points() == 2 and not Prestige.has('power'), 'selecting place 6 (the second track) starts a fresh tree, with its column\'s two points')
-frame(2)
-check(texts['Level 6'] and texts['Clearing it opens level 7.'], 'and the panel calls it level 6')
-check(texts['Tank, Sniper'], 'with its roster line')
-click(8)
-check(screen.selected == 7 and screen.toast.text == 'Clear level 6 first', 'place 7 waits for place 6')
+check(texts['Swarmer, Tank'] and texts['New here: Swarmer.'], 'its roster line, and what it brings')
+click_node('spread_b0'); check(Prestige.points() == 2, 'a node is bought there')
 click(3)
-check(screen.selected == 7 and screen.toast.text == 'Clear level 2 first', 'place 3 waits for place 2')
+check(screen.selected == 2 and screen.toast.text == 'Clear level 2 first', 'place 3 waits for place 2')
+click(6)
+check(screen.selected == 2 and screen.toast.text == 'Clear level 5 first', 'place 6 waits for place 5')
+-- further on: a combination level and a boss
+for level = 2, 8 do state.prestige.cleared[level] = true end
+click(9)
+check(screen.selected == 9 and Prestige.run.level == 9 and Prestige.points() == 9 and not Prestige.has('spread_b0') and Prestige.has('archer'), 'selecting place 9 starts a fresh tree, with its nine points')
+frame(2)
+check(texts['Level 9'] and texts['Clearing it opens level 10.'] and texts['Combines enemies from the levels before it.'], 'a combination level says so')
+check(texts['Swarmer, Small archer, Laser, Mortar'], 'with its roster line')
+click(10)
+check(screen.selected == 9 and screen.toast.text == 'Clear level 9 first', 'Stompy waits for place 9')
+-- a miniboss level: its details say the kill that ends its last wave, and
+-- its tile has a red diamond
+do
+  click(5)
+  frame(1)
+  local diamonds = 0
+  local real_polygon = graphics.polygon
+  graphics.polygon = function(v, c, lw)
+    if #v == 8 and c.r > 0.9 and c.g < 0.6 then diamonds = diamonds + 1 end
+    return real_polygon(v, c, lw)
+  end
+  frame(1)
+  graphics.polygon = real_polygon
+  check(screen.selected == 5 and texts['3 waves: collect 20 and 28 cores, then kill the Great Mortar.'], 'level 5 says its miniboss wave')
+  check(diamonds == 2, 'the miniboss levels\' tiles have their mark (' .. diamonds .. ')')
+  check(Level_Waves_Line(15) == '3 waves: collect 20 and 28 cores, then kill the Great Pulse Walker.' and Level_Waves_Line(4) == '3 waves: collect 20, 28 and 36 cores.', 'and level 15 its own; the others their quotas')
+end
+for level = 2, 8 do state.prestige.cleared[level] = nil end
 click(1)
-check(screen.selected == 1 and Prestige.run.level == 1 and Prestige.points() == 2 and not Prestige.has('power'), 'selecting another level starts a fresh tree')
-check(saved_run.level == 1 and saved_run.prestige_run.points == 2, 'and saves the selection')
+check(screen.selected == 1 and Prestige.run.level == 1 and Prestige.points() == 3 and Prestige.held_count() == 1, 'selecting another level starts a fresh tree')
+check(saved_run.level == 1 and saved_run.prestige_run.points == 3, 'and saves the selection')
 click(1)
-check(Prestige.points() == 2, 'selecting it again changes nothing')
+check(Prestige.points() == 3, 'selecting it again changes nothing')
 input.enter.pressed = true; frame()
 transition.transition_action()
 check(went and went.data.level == 1 and went.data.prestige_run.started, 'enter starts the selected level')
@@ -344,12 +413,23 @@ screen:on_exit()
 -- continue: a level not started comes back selected, with its tree
 do
   local r = Prestige.new_run(2)
-  Prestige.buy('power')
+  Prestige.buy('focus_b0')
   local saved = copy(r)
   Prestige.end_run()
   Prestige.resume(saved)
   open_screen()
-  check(screen.selected == 2 and Prestige.has('power') and Prestige.points() == 2, 'a continued run is back on its level, with its tree')
+  check(screen.selected == 2 and Prestige.has('focus_b0') and Prestige.points() == 2, 'a continued run is back on its level, with its tree')
+  screen:on_exit()
+end
+-- continue: a run saved under the old tree (its gate and arms) comes back
+-- on the level list with the old nodes dropped and their points to spend
+do
+  Prestige.end_run()
+  Prestige.resume({level = 2, wave = 1, points = 0, started = true, layout = PRESTIGE_SAVE_LAYOUT, tree = {archer = true, power = true, archer_b1 = true}})
+  check(Prestige.run and not Prestige.run.started and Prestige.points() == 2 and Prestige.held_count() == 1, 'an old-tree run gets its two points back and is not started')
+  open_screen()
+  frame(2)
+  check(screen.selected == 2 and Prestige.points() == 2 and Prestige.has('archer'), 'and opens on the level list with them')
   screen:on_exit()
 end
 
@@ -358,7 +438,7 @@ went = nil
 Prestige_Start_Run()
 check(went and went.name == 'level_list', 'restart run goes to the level list')
 open_screen()
-check(screen.selected == 2 and not Prestige.has('power') and Prestige.points() == 3, 'with the same level selected and a fresh tree')
+check(screen.selected == 2 and not Prestige.has('focus_b0') and Prestige.points() == 3, 'with the same level selected and a fresh tree')
 screen:on_exit()
 
 -- back from a lost run
@@ -373,6 +453,7 @@ screen:on_exit()
 sx, sy = 3, 3
 open_screen()
 s = check_layout('1440x810', 0.9)
+print('tree scale at 1440x810: ' .. s)
 click(1)
 check(screen.selected == 1, 'a tile is clicked there too')
 frame(60)

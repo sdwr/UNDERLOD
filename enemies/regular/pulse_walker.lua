@@ -10,6 +10,11 @@ local fns = {}
 PULSE_WALKER_RADIUS = 55
 PULSE_WALKER_TELEGRAPH = 0.6
 PULSE_WALKER_INTERVAL = 3.2
+PULSE_WALKER_DAMAGE = 0.9   -- a pulse's damage, as a share of the walker's
+
+-- A variant (the Great Pulse Walker, enemies/miniboss/great_pulse_walker.lua)
+-- sets these on itself before init_enemy: pulse_radius, pulse_telegraph,
+-- pulse_interval, pulse_damage. Unset, the walker's own numbers.
 
 fns['init_enemy'] = function(self)
   self.data = self.data or {}
@@ -34,14 +39,16 @@ fns['init_enemy'] = function(self)
   -- compete with the chase logic in the action selector.
   self.attack_options = {}
 
-  self.t:every(PULSE_WALKER_INTERVAL, function()
+  self.t:every(self.pulse_interval or PULSE_WALKER_INTERVAL, function()
     if self.dead then return end
     self:pulse()
   end, nil, nil, 'pulse_walker_pulse')
 end
 
 fns['pulse'] = function(self)
-  local telegraph_color = yellow[0]:clone()
+  local radius = self.pulse_radius or PULSE_WALKER_RADIUS
+  local telegraph = self.pulse_telegraph or PULSE_WALKER_TELEGRAPH
+  local telegraph_color = (self.pulse_color or yellow[0]):clone()
   telegraph_color.a = 0.4
   -- Telegraph ring: zero-damage Area at floor level so it sits under the
   -- enemy sprite and reads as a warning, not a hit.
@@ -51,9 +58,9 @@ fns['pulse'] = function(self)
     follow_unit = true,
     x = self.x,
     y = self.y,
-    r = PULSE_WALKER_RADIUS,
+    r = radius,
     pick_shape = 'circle',
-    duration = PULSE_WALKER_TELEGRAPH,
+    duration = telegraph,
     dmg = 0,
     is_troop = false,
     color = telegraph_color,
@@ -64,19 +71,19 @@ fns['pulse'] = function(self)
     tick_new:play{pitch = random:float(0.85, 0.95), volume = 0.8}
   end
 
-  self.t:after(PULSE_WALKER_TELEGRAPH, function()
+  self.t:after(telegraph, function()
     if self.dead then return end
     Area{
       group = main.current.effects,
       unit = self,
       x = self.x,
       y = self.y,
-      r = PULSE_WALKER_RADIUS,
+      r = radius,
       pick_shape = 'circle',
       duration = 0.18,
-      dmg = self.dmg * 0.9,
+      dmg = self.dmg * (self.pulse_damage or PULSE_WALKER_DAMAGE),
       is_troop = false,
-      color = yellow[0]:clone(),
+      color = (self.pulse_color or yellow[0]):clone(),
     }
     if explosion_new then
       explosion_new:play{pitch = random:float(0.95, 1.05), volume = 0.7}

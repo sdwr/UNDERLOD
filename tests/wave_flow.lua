@@ -67,7 +67,8 @@ REGULAR_ENEMY_HP, SPECIAL_ENEMY_HP = 45, 280
 -- the swarmer's multiplier gives the Zergling's 35 hp (combat_stats.lua)
 enemy_type_to_stats = {swarmer = {hp = 35 / 45}, tank = {hp = 0.4}, small_archer = {hp = 0.4}, pulsar = {hp = 1.92},
   mortar = {hp = 1.4}, sniper = {hp = 1}, laser = {hp = 1.4}, roach = {hp = 1}, pulse_walker = {hp = 1},
-  dart = {hp = 0.24}, splitter = {hp = 1}, slime = {hp = 1.4}, spawner = {hp = 1}}
+  dart = {hp = 0.24}, splitter = {hp = 1}, slime = {hp = 1.4}, spawner = {hp = 1},
+  great_mortar = {hp = 4.9}, great_pulse_walker = {hp = 7}}
 enemy_to_round_power = {swarmer = 10, tank = 100, small_archer = 100, pulsar = 300, mortar = 200, sniper = 200}
 dofile('prestige/prestige.lua')
 dofile('spawns/spawnmanager.lua')
@@ -78,7 +79,7 @@ local arena
 local sent = {}
 Spawn_Enemy = function(a, type, location, offset, heading, extra)
   local swarmer = type == 'swarmer'
-  local e = {is_enemy = true, type = type, class = swarmer and 'regular_enemy' or 'special_enemy', x = location.x, y = location.y,
+  local e = {is_enemy = true, type = type, class = swarmer and 'regular_enemy' or (type:find('^great_') and 'miniboss') or 'special_enemy', x = location.x, y = location.y,
     -- hp as the game scales it (SCALED_ENEMY_HP is wrapped by prestige.lua)
     max_hp = swarmer and SCALED_ENEMY_HP(a.level, REGULAR_ENEMY_HP) * enemy_type_to_stats.swarmer.hp or SCALED_ENEMY_HP(a.level, SPECIAL_ENEMY_HP) * enemy_type_to_stats[type].hp * PRESTIGE_SPECIAL_HP}
   function e:die()
@@ -89,8 +90,10 @@ Spawn_Enemy = function(a, type, location, offset, heading, extra)
   end
   for k, v in pairs(extra or {}) do e[k] = v end
   e.path_heading, e.sent_at = heading, frame / 60
+  e.hp = e.max_hp
   table.insert(a.main.objects, e)
   sent[#sent + 1] = e
+  return e
 end
 Get_Offscreen_Spawn_Point = function() return {x = -20, y = 135} end
 Get_Random_Offscreen_Point = function() return {x = 500, y = 135} end
@@ -140,9 +143,9 @@ local function kill_one(type)
   end
 end
 
--- wave 1 of level 1
-Prestige.set_position(1, 1)
-arena = new_arena(1)
+-- wave 1 of authored level 2 (place 2: swarmers and a tank)
+Prestige.set_position(2, 1)
+arena = new_arena(2)
 main.current.current_arena = arena
 arena:init_spawn_manager()
 local sm = arena.spawn_manager
@@ -156,9 +159,9 @@ check(sm.state == 'spawning', 'then the wave is fought')
 
 -- ten seconds unopposed: the swarm fills to its cap and no further
 for _ = 1, 600 do tick(1/60) end
-check(sm:swarm_setpoint() == 5 and sm:slot_cap('tank') == 1, 'level 1 wave 1: 5 swarmers, one tank')
+check(sm:swarm_setpoint() == 5 and sm:slot_cap('tank') == 1, 'level 2 wave 1: 5 swarmers, one tank')
 check(alive('swarmer') == 5, '5 swarmers are alive (' .. alive('swarmer') .. ')')
-check(alive('tank') == 1 and alive('small_archer') == 0, 'one tank, and no small archers on level 1')
+check(alive('tank') == 1 and alive('small_archer') == 0, 'one tank, and no small archers on level 2')
 -- the number alive does not climb while the wave is fought
 for _ = 1, 60 * 120 do tick(1/60) end
 check(alive('swarmer') == 5 and alive('tank') == 1 and sm:swarm_setpoint() == 5, 'two minutes later: still 5 and one (' .. alive('swarmer') .. ')')
@@ -211,25 +214,25 @@ do
   for _ = 1, 120 do tick(1/60) end
   check(#sent == count and alive() == 0, 'enemies on their way when the blast goes off never arrive')
 end
-Prestige.wave_cleared({level = 1})
-Prestige.set_position(1, Prestige.run.wave)
+Prestige.wave_cleared({level = 2})
+Prestige.set_position(2, Prestige.run.wave)
 arena.wave_cores = 0
 arena:init_spawn_manager()
 sm = arena.spawn_manager
 check(sm.core_quota == 28 and sm:quota_met() == false, 'wave 2 asks for 28')
 sm.timer = PRESTIGE_WAVE_START_DELAY
 sm:change_state('entry_delay')
-for _ = 1, 60 do tick(1/60) end
-check(sm.state == 'entry_delay' and math.abs(sm.wave_scale - 1.15) < 1e-9, 'wave 2 waits through the beat, at scale 1.15')
+for _ = 1, math.floor(PRESTIGE_WAVE_START_DELAY * 60) - 2 do tick(1/60) end
+check(sm.state == 'entry_delay' and math.abs(sm.wave_scale - 1.15) < 1e-9 and PRESTIGE_WAVE_START_DELAY == 0.4, 'wave 2 waits through the short beat, at scale 1.15')
 for _ = 1, 600 do tick(1/60) end
 check(sm.state == 'spawning' and alive('swarmer') == 6 and alive('tank') == 1, 'the next wave comes: 6 swarmers and one tank (' .. alive('swarmer') .. ')')
-check(Prestige.hp_mult(1, 2) == Prestige.hp_mult(1, 1) and Prestige.wave == 2, 'its enemies as tough as before')
+check(Prestige.hp_mult(2, 2) == Prestige.hp_mult(2, 1) and Prestige.wave == 2, 'its enemies as tough as before')
 for _ = 1, 60 * 120 do tick(1/60) end
 check(alive('swarmer') == 6 and alive('tank') == 1, 'and as many two minutes later')
 
 -- the last wave: one more again
-Prestige.wave_cleared({level = 1})
-Prestige.set_position(1, Prestige.run.wave)
+Prestige.wave_cleared({level = 2})
+Prestige.set_position(2, Prestige.run.wave)
 sm:change_state('finished')
 arena.spawn_epoch = arena.spawn_epoch + 1
 WaveBlast{group = arena.effects, x = troop.x, y = troop.y, arena = arena, duration = 0.6}
@@ -248,32 +251,8 @@ sm.wave_scale = 1000
 for _ = 1, 1200 do tick(1/60) end
 check(alive() <= PRESTIGE_MAX_ALIVE and alive() >= PRESTIGE_MAX_ALIVE - 10, 'never more than ' .. PRESTIGE_MAX_ALIVE .. ' alive: ' .. alive())
 
--- level 2's pulsar comes once a wave, at its share of the quota
-Prestige.new_run(2)
-Prestige.set_position(2, 1)
-arena = new_arena(2)
-main.current.current_arena = arena
-arena:init_spawn_manager()
-sm = arena.spawn_manager
-sm.timer = 0
-sm:change_state('entry_delay')
-for _ = 1, 300 do tick(1/60) end
-check(alive('pulsar') == 0, 'no pulsar before its share of the quota')
-while arena.wave_cores < 6 do kill_one('swarmer'); tick(1/60) end
-for _ = 1, 120 do tick(1/60) end
-check(alive('pulsar') == 1, 'the pulsar comes at 30% of the quota')
-for _ = 1, 600 do tick(1/60) end
-check(alive('pulsar') == 1, 'once')
-
--- level 3's crossing packs: whole packs on their cadence, under their cap,
--- and no chasing swarmers
+-- place 3: the small archer's introduction, a thin swarm and the archers
 do
-  local packs = {}
-  local real_send = Spawn_Crossing_Pack
-  Spawn_Crossing_Pack = function(a, plan, pack)
-    packs[#packs + 1] = {at = frame / 60, n = #plan.members, heading = plan.heading, reenter = pack.reenter}
-    return real_send(a, plan, pack)
-  end
   Prestige.new_run(3)
   Prestige.set_position(3, 1)
   arena = new_arena(3)
@@ -282,46 +261,179 @@ do
   sm = arena.spawn_manager
   sm.timer = 0
   sm:change_state('entry_delay')
+  for _ = 1, 600 do tick(1/60) end
+  check(alive('small_archer') == 1 and alive('swarmer') == 4 and alive('tank') == 0, 'place 3 wave 1: one small archer and 4 swarmers (' .. alive('small_archer') .. ', ' .. alive('swarmer') .. ')')
+  local done = completed
+  local kills = 0
+  while completed == done and kills < 60 do
+    if not kill_one('small_archer') then kill_one('swarmer') end
+    kills = kills + 1
+    for _ = 1, 60 do tick(1/60) end
+  end
+  check(completed == done + 1, 'and fills its quota in ' .. kills .. ' kills')
+end
+
+-- place 4: lasers come up out of the ground. A floor marker
+-- first, nothing to hit; the laser once it has risen; a blast before then
+-- cancels it
+do
+  Prestige.new_run(4)
+  Prestige.set_position(4, 1)
+  arena = new_arena(4)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  local function markers() return arena.main:get_objects_by_class(EmergeMarker) end
+  local waited = 0
+  while #markers() == 0 and waited < 600 do tick(1/60); waited = waited + 1 end
+  local m = markers()[1]
+  check(m and alive('laser') == 0 and sm.spawn_director.pending.laser == 1, 'a laser is coming up: pending, nothing to hit yet')
+  check(math.distance(m.x, m.y, troop.x, troop.y) >= EMERGE_PLACEMENT.min_troop and m.x >= 40 and m.x <= gw - 40 and m.y >= 40 and m.y <= gh - 40,
+    'away from the party, inside the arena: ' .. m.x .. ', ' .. m.y)
+  for _ = 1, math.floor((EMERGE_TELEGRAPH + EMERGE_RISE) * 60) - 6 do tick(1/60) end
+  check(alive('laser') == 0 and not m.dead and m:rise() > 0.5, 'still rising, still not there')
+  for _ = 1, 12 do tick(1/60) end
+  check(alive('laser') == 1 and m.dead and #markers() == 0, 'then the laser is up')
+  local laser = nil
+  for _, e in ipairs(arena.main.objects) do if e.type == 'laser' and not e.dead then laser = e end end
+  check(laser.x == m.x and laser.y == m.y, 'where it rose')
+  for _ = 1, 30 do tick(1/60) end
+  check(sm.spawn_director.pending.laser == 0, 'no longer pending')
+  local cores = arena.wave_cores
+  kill_one('laser')
+  for _ = 1, 40 do tick(1/60) end
+  check(arena.wave_cores - cores == 7, 'a laser drops seven cores: ' .. arena.wave_cores - cores)
+  -- the slot refills: another comes up; a blast cancels it before it is up
+  waited = 0
+  while #markers() == 0 and waited < 600 do tick(1/60); waited = waited + 1 end
+  check(#markers() == 1, 'the slot refills through the ground')
+  arena.spawn_epoch = arena.spawn_epoch + 1
+  local pending_before = sm.pending_spawns
+  tick(1/60)
+  check(#markers() == 0 and sm.pending_spawns == pending_before - 1, 'a blast cancels a laser still coming up')
+  for _ = 1, 30 do tick(1/60) end
+  check(alive('laser') == 0, 'and it never arrives')
+end
+
+-- a one-shot special comes once a wave at its share of the quota (the
+-- benched hive, put on a level number of its own here: its spawner at 25%)
+do
+  LEVEL_SPAWN_POOLS[99] = BENCHED_LEVEL_POOLS.hive
+  Prestige.new_run(99)
+  Prestige.set_position(99, 1)
+  arena = new_arena(99)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  for _ = 1, 300 do tick(1/60) end
+  check(alive('spawner') == 0 and arena.wave_cores < 5, 'no spawner before its share of the quota')
+  while arena.wave_cores < 5 do kill_one('swarmer'); tick(1/60) end
+  for _ = 1, 120 do tick(1/60) end
+  check(alive('spawner') == 1, 'the spawner comes at 25% of the quota')
+  for _ = 1, 600 do tick(1/60) end
+  check(alive('spawner') == 1, 'once')
+  LEVEL_SPAWN_POOLS[99] = nil
+end
+
+-- place 6's crossing packs (place 4's, with mortars): whole packs on their cadence,
+-- landing together at half a swarmer's pace, under their cap, and no
+-- chasing swarmers
+local function crossing_alive()
+  local n = 0
+  for _, e in ipairs(arena.main.objects) do if not e.dead and e.director_slot == 'crossing' then n = n + 1 end end
+  return n
+end
+do
+  local packs = {}
+  local real_send = Spawn_Crossing_Pack
+  Spawn_Crossing_Pack = function(a, plan, pack)
+    packs[#packs + 1] = {at = frame / 60, n = #plan.members, heading = plan.heading, reenter = pack.reenter, speed = pack.speed}
+    return real_send(a, plan, pack)
+  end
+  Prestige.new_run(6)
+  Prestige.set_position(6, 1)
+  arena = new_arena(6)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
   local start = frame / 60
   local most = 0
-  local function crossing_alive()
-    local n = 0
-    for _, e in ipairs(arena.main.objects) do if not e.dead and e.crossing then n = n + 1 end end
-    return n
-  end
   for _ = 1, 60 * 60 do
     tick(1/60)
     most = math.max(most, crossing_alive())
   end
   check(#packs >= 2 and packs[1].at - start < 3, 'the first pack comes soon: ' .. (packs[1] and packs[1].at - start or -1))
   for i, p in ipairs(packs) do
-    check(p.n >= 5 and p.n <= 7 and not p.reenter, 'a pack of 5 to 7 that leaves: ' .. p.n)
+    check(p.n >= 8 and p.n <= 11 and not p.reenter and p.speed == 0.5, 'a pack of 8 to 11 that leaves, at half pace: ' .. p.n)
     if i > 1 then check(p.at - packs[i - 1].at >= 6 * (1 - SPAWN_DIRECTOR_JITTER) - 1e-6, 'packs keep their cadence') end
   end
-  check(most <= 14 and crossing_alive() >= 10, 'at most 14 crossing alive, and the lane fills: ' .. most)
-  local chasers, members = 0, 0
+  check(most <= 33 and crossing_alive() >= 22, 'at most 33 crossing alive, and the lane fills: ' .. most)
+  local chasers, members, landed = 0, 0, {}
   for _, e in ipairs(sent) do
     if e.type == 'swarmer' and not e.crossing and e.sent_at and e.sent_at >= start then chasers = chasers + 1 end
     if e.crossing then
       members = members + 1
-      check(e.director_slot == 'crossing' and e.path_heading and e.crossing_pack, 'a member walks its pack\'s heading')
+      check(e.director_slot == 'crossing' and e.path_heading and e.crossing_pack and e.speed_share == 0.5, 'a member walks its pack\'s heading at half pace')
+      local t = landed[e.crossing_pack]
+      check(t == nil or t == e.sent_at, 'a pack lands in one frame')
+      landed[e.crossing_pack] = e.sent_at
     end
   end
-  check(chasers == 0 and members == most, 'no chasing swarmers on level 3')
-  check(alive('mortar') == 1, 'and one mortar')
+  check(chasers == 0 and members == most, 'no chasing swarmers on place 6')
+  check(alive('mortar') == 1 and alive('small_archer') == 1, 'and a mortar and a small archer')
   -- the lane is full: killing members makes room for the next pack
   local n = #packs
-  for _ = 1, 8 do kill_one('swarmer') end
-  for _ = 1, 60 * 8 do tick(1/60) end
+  for _ = 1, 12 do kill_one('swarmer') end
+  for _ = 1, 60 * 12 do tick(1/60) end
   check(#packs > n, 'room brings the next pack')
   Spawn_Crossing_Pack = real_send
 end
 
--- level 7 (place 6) has no swarmers and fills its quota from its slots
+-- place 1 (authored 1): chasing packs and a tank. A pack comes only when it
+-- fits whole under the packs' cap, and chasing packs never leave, so the cap
+-- bounds them; they drop their cores like any swarmer
 do
-  Prestige.new_run(7)
-  Prestige.set_position(7, 1)
-  arena = new_arena(7)
+  Prestige.new_run(1)
+  Prestige.set_position(1, 1)
+  arena = new_arena(1)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  local start = #sent
+  local done = completed
+  local most = 0
+  for _ = 1, 60 * 120 do tick(1/60); most = math.max(most, crossing_alive()) end
+  check(alive('tank') == 1 and crossing_alive() >= 8, 'a tank and a pack: ' .. crossing_alive())
+  check(most <= 18, 'two minutes unopposed: never more than 18 pack members (' .. most .. ')')
+  for i = start + 1, #sent do
+    local e = sent[i]
+    if e.type == 'swarmer' then
+      check(not e.crossing and e.crossing_pack and e.crossing_pack.chase and e.director_slot == 'crossing' and e.speed_share == 0.5,
+        'every swarmer is a chasing pack member at half pace')
+    end
+  end
+  local kills = 0
+  while completed == done and kills < 200 do
+    if not kill_one('swarmer') then kill_one('tank') end
+    kills = kills + 1
+    for _ = 1, 30 do tick(1/60) end
+  end
+  check(completed == done + 1 and kills <= 20, 'the packs and the tank fill wave 1 in ' .. kills .. ' kills')
+end
+
+-- place 13 (tanks and snipers) has no swarmers and fills its quota from its slots
+do
+  Prestige.new_run(13)
+  Prestige.set_position(13, 1)
+  arena = new_arena(13)
   main.current.current_arena = arena
   arena:init_spawn_manager()
   sm = arena.spawn_manager
@@ -341,10 +453,35 @@ do
   for i = start + 1, #sent do check(sent[i].type ~= 'swarmer', 'never a swarmer') end
 end
 
+-- places 14 and 17 have no swarmers either: roach pairs with tanks, and
+-- roach pairs with pulse walkers
+for _, level in ipairs({14, 17}) do
+  Prestige.new_run(level)
+  Prestige.set_position(level, 1)
+  arena = new_arena(level)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  local start = #sent
+  local done = completed
+  for _ = 1, 600 do tick(1/60) end
+  check(alive('roach') == 2 and alive('swarmer') == 0, 'place ' .. level .. ': a pair of roaches, no swarmers')
+  local kills = 0
+  while completed == done and kills < 50 do
+    kill_one()
+    kills = kills + 1
+    for _ = 1, 240 do tick(1/60) end
+  end
+  check(completed == done + 1 and kills <= 6, 'place ' .. level .. ': its refilling slots fill wave 1 in ' .. kills .. ' kills')
+  for i = start + 1, #sent do check(sent[i].type ~= 'swarmer', 'never a swarmer') end
+end
+
 -- no quota on a boss level, and no drops
-Prestige.set_position(6, 1)
-arena = new_arena(6)
-arena.level_list = {[6] = {}}
+Prestige.set_position(10, 1)
+arena = new_arena(10)
+arena.level_list = {[10] = {}}
 main.current.current_arena = arena
 arena:init_spawn_manager()
 check(arena.spawn_manager.core_quota == nil and arena.spawn_manager.wave_scale == nil, 'a boss level has no quota and no wave scale')
@@ -377,6 +514,155 @@ do
   bar:update(1/60)
   bar:draw()
   check(circles == 0 and #prints == 1 and prints[1] == '7/20', 'the core bar shows its count and no circle')
+  local hud = Wave_Hud(arena.spawn_manager, arena)
+  check(hud.mode == 'cores' and hud.text == '7/20' and math.abs(hud.share - 0.35) < 1e-9, 'its pure part: the count and the share')
+  check(Miniboss_Hp_Share(50, 200, false) == 0.25 and Miniboss_Hp_Share(nil, nil, false) == 1 and Miniboss_Hp_Share(200, 200, true) == 0 and Miniboss_Hp_Share(-5, 200, false) == 0, 'a miniboss\'s bar: its hp left, full before it comes, empty once killed')
+end
+
+-- a miniboss wave: level 5's last wave is won by killing the Great Mortar.
+-- No quota and no cores; in place of the level's spawning, its escort: three
+-- loose swarmers, refilled as they die; neither cores nor ordinary kills end
+-- it; the miniboss's death does, and clears the level.
+do
+  local prints = {}
+  graphics.print_centered = function(t) prints[#prints + 1] = t end
+  state.prestige = nil
+  Prestige.new_run(5)
+  Prestige.wave_cleared({level = 5})
+  Prestige.wave_cleared({level = 5})
+  check(Prestige.run.wave == 3 and not Prestige.cleared(5), 'waves 1 and 2 of level 5 are core waves, as ever')
+  Prestige.set_position(5, 3)
+  arena = new_arena(5)
+  arena.ui = make_group()
+  local announced
+  function arena:announce_miniboss(name) announced = name end
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  check(sm.wave_mode and sm.core_quota == nil and sm.miniboss and sm.miniboss.type == 'great_mortar' and not sm:quota_met(), 'wave 3: no quota, a miniboss')
+  check(sm.escort and sm.escort.swarmer == 3 and sm:swarm_setpoint() == 3 and sm.spawn_director.setpoints.mortar == nil and not sm.spawn_director.crossing, 'its escort in place of the level: 3 swarmers, no mortars')
+  local bar = ProgressBar{group = arena.ui, parent = arena, w = 240, h = 5, x = 240, y = 13, progress = 0, waves_power = {1}, cores = true}
+  sm.timer = PRESTIGE_WAVE_START_DELAY
+  sm:change_state('entry_delay')
+  local done = completed
+  for _ = 1, 60 do tick(1/60) end
+  check(announced == 'Great Mortar' and sm.miniboss_sent and alive('great_mortar') == 0, 'the miniboss is announced as the wave starts, and on its way')
+  bar:update(1/60)
+  check(bar.hud.mode == 'miniboss' and bar.hud.share == 1, 'the bar is full before it comes')
+  for _ = 1, 60 * 6 do tick(1/60) end
+  local boss = sm.miniboss_unit
+  check(alive('great_mortar') == 1 and boss and boss.wave_miniboss and boss.class == 'miniboss', 'the Great Mortar has come')
+  check(boss.x >= 60 and boss.x <= gw - 60 and boss.y >= 60 and boss.y <= gh - 60, 'up on the stage, not in from off screen: ' .. boss.x .. ', ' .. boss.y)
+  check(alive('swarmer') == 3 and alive('mortar') == 0, 'with its escort alone: ' .. alive('swarmer') .. ' swarmers, ' .. alive('mortar') .. ' mortars')
+  for _ = 1, 60 * 30 do tick(1/60) end
+  check(alive('swarmer') == 3 and alive() == 4, 'and never more, half a minute on')
+  -- the HUD: its name where the count was, its hp draining
+  boss.hp = boss.max_hp * 0.4
+  for _ = 1, 30 do bar:update(1/60) end
+  prints = {}
+  bar:draw()
+  check(bar.hud.text == 'Great Mortar' and math.abs(bar.hud.share - 0.4) < 1e-9 and math.abs(bar.segments[1].progress - 0.4) < 0.02 and prints[1] == 'Great Mortar', 'the bar is its hp, with its name')
+  check(math.abs(sm:level_progress() - 0.6) < 1e-9, 'and the wave\'s progress is the hp it has lost')
+  -- killing ordinary enemies: no cores, the wave goes on, they come back
+  for _ = 1, 20 do
+    kill_one('swarmer')
+    for _ = 1, 20 do tick(1/60) end
+  end
+  check(completed == done and particles() == 0 and arena.wave_cores == 0, 'ordinary kills drop no cores and do not end it')
+  for _ = 1, 60 * 6 do tick(1/60) end
+  check(alive('swarmer') == 3 and alive('mortar') == 0, 'and the escort refills, to three')
+  arena.wave_cores = 999
+  for _ = 1, 10 do tick(1/60) end
+  check(completed == done and sm.state == 'spawning', 'cores (if any) do not end it either')
+  -- the kill ends it, with the blast, and clears the level
+  for _, e in ipairs(arena.main.objects) do if e == boss then e.x, e.y = troop.x, troop.y end end
+  boss:die()
+  check(particles() == 0, 'the miniboss drops no cores')
+  tick(1/60)
+  check(completed == done + 1 and sm.state == 'finished' and sm:quota_met(), 'its death ends the wave (the arena\'s blast)')
+  local award = Prestige.wave_cleared({level = 5})
+  check(award.level_done and Prestige.cleared(5) and Prestige.level_state(6) == 'open', 'and clears the level')
+  for _ = 1, 120 do tick(1/60) end
+  check(sm.state == 'finished', 'nothing more after it')
+end
+
+-- level 15's miniboss wave: no loose swarmers in the level, but the escort
+-- brings three; no packs, no pulse walkers beside the Great Pulse Walker
+do
+  local function crossing_alive()
+    local n = 0
+    for _, e in ipairs(arena.main.objects) do if not e.dead and e.director_slot == 'crossing' then n = n + 1 end end
+    return n
+  end
+  Prestige.new_run(15)
+  Prestige.set_position(15, 3)
+  arena = new_arena(15)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  check(sm.miniboss and sm.miniboss.type == 'great_pulse_walker' and sm:swarm_setpoint() == 3 and not sm.spawn_director.crossing, 'level 15 wave 3: the escort, no packs')
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  for _ = 1, 60 * 40 do tick(1/60) end
+  check(alive('great_pulse_walker') == 1 and alive('pulse_walker') == 0 and crossing_alive() == 0 and alive('swarmer') == 3 and alive() == 4,
+    'the Great Pulse Walker, three loose swarmers, nothing else: ' .. alive() .. ' alive, ' .. crossing_alive() .. ' in packs')
+  for _, e in ipairs(arena.main.objects) do
+    if not e.dead and e.type == 'swarmer' then check(not e.crossing_pack and not e.crossing, 'the escort are loose swarmers') end
+  end
+end
+
+-- waves 1 and 2 of the miniboss levels are as they were
+do
+  for _, level in ipairs({5, 15}) do
+    for wave = 1, 2 do
+      Prestige.new_run(level)
+      Prestige.set_position(level, wave)
+      arena = new_arena(level)
+      main.current.current_arena = arena
+      arena:init_spawn_manager()
+      sm = arena.spawn_manager
+      local d = sm.spawn_director
+      check(sm.miniboss == nil and sm.escort == nil and sm.core_quota == 20 + 8 * (wave - 1), 'level ' .. level .. ' wave ' .. wave .. ': its quota, no miniboss')
+      if level == 5 then
+        check(d.setpoints.mortar and sm:slot_cap('mortar') == 1 and sm:swarm_setpoint() == (wave == 1 and 4 or 5) and not d.crossing, 'level 5 wave ' .. wave .. ': swarmers and a mortar, as ever')
+      else
+        check(d.setpoints.pulse_walker and sm:slot_cap('pulse_walker') == 1 and d.crossing and d.crossing.mode == 'chase' and not d.setpoints.swarmer, 'level 15 wave ' .. wave .. ': chasing packs and a pulse walker, as ever')
+      end
+    end
+  end
+end
+
+-- a miniboss alone: escort = {}
+do
+  local m = PRESTIGE_MINIBOSS_WAVES[5]
+  m.escort = {}
+  Prestige.new_run(5)
+  Prestige.set_position(5, 3)
+  arena = new_arena(5)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  for _ = 1, 60 * 20 do tick(1/60) end
+  check(alive() == 1 and alive('great_mortar') == 1, 'escort = {}: the miniboss alone (' .. alive() .. ')')
+  m.escort = nil
+  check(Prestige.miniboss_escort(m) == PRESTIGE_MINIBOSS_ESCORT and PRESTIGE_MINIBOSS_ESCORT.swarmer == 3, 'with none, the default: three swarmers')
+end
+
+-- the same wave on a level with no miniboss uses its quota
+do
+  Prestige.new_run(4)
+  Prestige.set_position(4, 3)
+  arena = new_arena(4)
+  main.current.current_arena = arena
+  arena:init_spawn_manager()
+  sm = arena.spawn_manager
+  check(sm.core_quota == 36 and sm.miniboss == nil and sm.wave_mode, 'level 4 wave 3: a quota of 36, no miniboss')
+  sm.timer = 0
+  sm:change_state('entry_delay')
+  for _ = 1, 600 do tick(1/60) end
+  check(not sm.miniboss_sent and alive('great_mortar') == 0, 'and nothing of the kind comes')
 end
 
 print('wave_flow: ' .. passed .. ' checks passed')

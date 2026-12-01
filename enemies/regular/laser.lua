@@ -1,3 +1,8 @@
+-- Laser: comes up out of the ground inside the arena (spawn style 'emerge':
+-- Spawn_Emerging in spawnmanager.lua telegraphs and raises it, and only then
+-- is the enemy made) and never moves after: a static, knockback-immune
+-- turret that turns to aim, charges a beam at a troop, locks the line for its
+-- last 1.5 s and fires it down the whole line.
 local fns = {}
 fns['init_enemy'] = function(self)
 
@@ -15,6 +20,20 @@ fns['init_enemy'] = function(self)
 
   self.class = 'special_enemy'
 
+  -- Stationary: nothing moves or pushes it, and it is never sent after the
+  -- party (Unit:pick_action's holds_position). The body is static, as a
+  -- parked spawner's is.
+  self.knockback_immune = true
+  self.holds_position = true
+  self.stopChasingInRange = true
+  self.movement_options = {MOVEMENT_TYPE_NONE}
+  self.baseIdleTimer = 0
+  if self.body then self.body:setType('static') end
+  -- Fire whenever the beam is ready; otherwise wait where it stands.
+  self.custom_action_selector = function(self, viable_attacks)
+    if #viable_attacks > 0 then return 'attack', viable_attacks[1] end
+    return 'retry', nil
+  end
 
   --set special attrs
   -- Attack speed now handled by base class

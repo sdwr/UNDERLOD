@@ -650,6 +650,11 @@ function SpawnManager:init(arena)
     if not Is_Boss_Level(arena.level) and not Prestige.debug and not Prestige.is_debug(arena.level)
       and not (self.level_data and self.level_data.debug_spawn_queue)
       and self.level_data and self.level_data.spawn_config and self.level_data.spawn_config.spawn_director then
+      -- wave_mode: the caps by the wave; core_quota: the cores that end it,
+      -- or, on a miniboss wave (Prestige.miniboss), none: the miniboss's
+      -- death ends it, and no cores drop (Spawn_Core_Drops needs a quota)
+      self.wave_mode = true
+      self.miniboss = Prestige.miniboss(arena.level, Prestige.wave)
       self.core_quota = Prestige.wave_quota(arena.level, Prestige.wave)
       self.wave_scale = Prestige.wave_scale(arena.level, Prestige.wave)
       arena.wave_cores = 0
@@ -662,6 +667,7 @@ end
 -- against its quota in a wave, kills against the kill quota otherwise (the
 -- debug arena).
 function SpawnManager:level_progress()
+  if self.miniboss then return self:miniboss_damage_share() end
   if self.core_quota then
     return self.core_quota > 0 and math.min((self.arena.wave_cores or 0) / self.core_quota, 1) or 1
   end
@@ -674,7 +680,9 @@ end
 function SpawnManager:slot_cap(slot)
   local d = self.spawn_director
   local sp = (d and d.setpoints[slot]) or 1
-  if not self.core_quota then return sp end
+  if not self.wave_mode then return sp end
+  -- a miniboss's escort: the number written
+  if self.escort then return math.min(PRESTIGE_MAX_ALIVE, math.floor(sp)) end
   return Prestige.slot_cap(sp, self.wave_scale)
 end
 
@@ -682,7 +690,8 @@ end
 -- setpoint ramped by progress otherwise
 function SpawnManager:swarm_setpoint(ramp)
   local d = self.spawn_director
-  if self.core_quota then return Prestige.swarm_cap(d.setpoints['swarmer'], self.wave_scale) end
+  if self.escort then return math.min(PRESTIGE_MAX_ALIVE, math.floor(d.setpoints['swarmer'] or 0)) end
+  if self.wave_mode then return Prestige.swarm_cap(d.setpoints['swarmer'], self.wave_scale) end
   return math.max(1, (d.setpoints['swarmer'] or 1) * (ramp or 1))
 end
 
@@ -696,7 +705,7 @@ end
 -- the most enemies alive at once
 function SpawnManager:alive_cap(d)
   local cap = (d and d.global_cap) or SPAWN_DIRECTOR_GLOBAL_CAP or 9999
-  if self.core_quota then cap = math.min(cap, PRESTIGE_MAX_ALIVE) end
+  if self.wave_mode then cap = math.min(cap, PRESTIGE_MAX_ALIVE) end
   return cap
 end
 
@@ -734,6 +743,14 @@ function SpawnManager:init_spawn_pools()
   -- D: when a director config is present it drives spawning; the legacy pool
   -- blocks below are guarded by their own config fields (which director levels
   -- omit), so they simply don't run. The events layer is parsed for both.
+  -- A miniboss wave: its escort (Prestige.miniboss_escort) in place of the
+  -- level's spawning: those setpoints alone, nothing else of the config.
+  if self.miniboss then
+    self.escort = Prestige.miniboss_escort(self.miniboss)
+    self:init_spawn_director({setpoints = table_copy_shallow(self.escort)})
+    return
+  end
+
   if config.spawn_director then
     self:init_spawn_director(config.spawn_director)
   end
@@ -816,6 +833,42 @@ end
 function SpawnManager:on_enemy_removed(enemy)
   local power = (enemy_to_round_power and enemy_to_round_power[enemy.type]) or 0
   self.wave_kill_power = (self.wave_kill_power or 0) + power
+  -- a miniboss wave is won by its miniboss's death
+  if self.miniboss and enemy.type == self.miniboss.type and enemy.wave_miniboss then
+    self.miniboss_killed = true
+  end
+end
+
+-- ---------------------------------------------------------------- miniboss waves
+-- Sends the wave's miniboss: it comes up on the stage, with the special
+-- enemies' cue and a louder one, and the arena names it.
+function SpawnManager:spawn_miniboss()
+  if not self.miniboss or self.miniboss_sent then return end
+  self.miniboss_sent = true
+  local arena = self.arena
+  -- on the stage, under a telegraph (Spawn_Emerging_Miniboss); the HUD
+  -- follows it, and its death ends the wave (on_enemy_removed)
+  Spawn_Emerging_Miniboss(arena, self.miniboss.type, {wave_miniboss = true}, function(enemy)
+    self.miniboss_unit = enemy
+  end)
+  if spawn_mark2 then spawn_mark2:play{pitch = random:float(0.8, 0.9), volume = 0.6} end
+  if arena.announce_miniboss then arena:announce_miniboss(self.miniboss.name) end
+end
+
+-- How much of the miniboss's hp is gone, 0 to 1 (0 until it is there).
+function SpawnManager:miniboss_damage_share()
+  local m = self.miniboss_unit
+  if self.miniboss_killed then return 1 end
+  if not m or not m.max_hp or m.max_hp <= 0 then return 0 end
+  return 1 - Miniboss_Hp_Share(m.hp, m.max_hp, false)
+end
+
+-- The share of a miniboss's hp left, 0 to 1, for the HUD's bar: full until
+-- it arrives, empty once killed.
+function Miniboss_Hp_Share(hp, max_hp, killed)
+  if killed then return 0 end
+  if not hp or not max_hp or max_hp <= 0 then return 1 end
+  return math.max(0, math.min(1, hp / max_hp))
 end
 
 function SpawnManager:does_spawn_reservation_exist(x, y)
@@ -867,10 +920,11 @@ function SpawnManager:update(dt)
       end
     end
 
-    if self.state == 'spawning' and self.core_quota then
-      -- A wave ends the moment its quota is collected, with the arena's
-      -- blast.
+    if self.state == 'spawning' and self.wave_mode then
+      -- A wave ends the moment its quota is collected (on a miniboss wave,
+      -- the moment the miniboss dies), with the arena's blast.
       self.spawning_elapsed = (self.spawning_elapsed or 0) + dt
+      if self.miniboss and not self.miniboss_sent then self:spawn_miniboss() end
       self:tick_spawn_pools(dt)
       if self:quota_met() and not self.arena.died then
         self:change_state('finished')
@@ -946,6 +1000,7 @@ end
 -- In a wave: its quota of cores is collected. Otherwise (the debug arena)
 -- the kill quota.
 function SpawnManager:quota_met()
+  if self.miniboss then return self.miniboss_killed == true end
   if self.core_quota then return (self.arena.wave_cores or 0) >= self.core_quota end
   local quota = self.level_data and self.level_data.kill_quota
   if not quota then return false end
@@ -973,6 +1028,13 @@ end
 
 -- Build the director runtime from a level's spawn_director config. Tuning falls
 -- back to the SPAWN_DIRECTOR_* globals when not overridden per level.
+-- a table's own keys and values, in a new table
+function table_copy_shallow(t)
+  local out = {}
+  for k, v in pairs(t or {}) do out[k] = v end
+  return out
+end
+
 function SpawnManager:init_spawn_director(cfg)
   self.spawn_director = {
     setpoints = cfg.setpoints or {},
@@ -1133,7 +1195,7 @@ function SpawnManager:director_spawn(etype, group_size, scatter, location)
   -- release each pending slot as its member lands, not the whole group at
   -- the first landing — otherwise big clumps undercount for up to a second.
   for i = 1, group_size do
-    self.arena.t:after((WAVE_SPAWN_WARNING_TIME or 1.25) + (i - 1) * 0.1 + 0.15, function()
+    self.arena.t:after(Enemy_Spawn_Delay(etype) + (i - 1) * 0.1 + 0.15, function()
       d.pending[etype] = math.max(0, (d.pending[etype] or 0) - 1)
     end)
   end
@@ -1147,7 +1209,7 @@ end
 function SpawnManager:tick_swarmer_lane(dt, counts)
   local d = self.spawn_director
   if not d.setpoints['swarmer'] then return end
-  if self.core_quota then return self:tick_swarmer_refill(dt, counts) end
+  if self.wave_mode then return self:tick_swarmer_refill(dt, counts) end
   d.swarmer_next_fire = (d.swarmer_next_fire or 0) - dt
   if d.swarmer_next_fire > 0 then return end
 
@@ -1237,6 +1299,218 @@ function SpawnManager:tick_swarmer_refill(dt, counts)
 end
 
 -- ===================================================================
+-- Emerging enemies: a type whose spawn style is 'emerge' comes up out of
+-- the ground inside the arena instead of walking in from off screen. A
+-- marker on the floor telegraphs the spot for EMERGE_TELEGRAPH seconds, the
+-- body rises out of it over EMERGE_RISE (drawn by the marker, scaling and
+-- fading in), and only then is the enemy made: until it is, there is
+-- nothing to hit, target or be hit by. A blast in the meantime (the arena's
+-- spawn_epoch moves on) cancels it.
+-- ===================================================================
+ENEMY_SPAWN_STYLES = { laser = 'emerge' }
+EMERGE_TELEGRAPH = 1.0
+EMERGE_RISE = 0.35
+EMERGE_PLACEMENT = {
+  margin = 40,        -- px from the screen's edges
+  min_troop = 110,    -- px from every living troop: past the Archer's 95 range
+  min_spacing = 60,   -- px from another laser, a spawner, or a spot coming up
+  far_party = 220,    -- px from the party past which a spot scores worse
+  candidates = 20,    -- random spots tried
+  history = 4,        -- recent spots that new ones keep away from
+}
+
+-- How a type arrives: 'emerge' or nil (walks in from off screen).
+function Enemy_Spawn_Style(enemy_type)
+  return ENEMY_SPAWN_STYLES[enemy_type]
+end
+
+-- Seconds from a spawn's order until the enemy exists.
+function Enemy_Spawn_Delay(enemy_type)
+  if Enemy_Spawn_Style(enemy_type) == 'emerge' then return EMERGE_TELEGRAPH + EMERGE_RISE end
+  return WAVE_SPAWN_WARNING_TIME or 1.25
+end
+
+local function nearest(p, list)
+  local best = math.huge
+  for _, o in ipairs(list or {}) do
+    best = math.min(best, math.distance(p.x, p.y, o.x, o.y))
+  end
+  return best
+end
+
+-- Where an emerging enemy comes up: a point inside w x h, margin from the
+-- edges, at least min_troop from every troop and min_spacing from the
+-- others (lasers, spawners, spots already coming up). Of the candidates that
+-- fit, the one furthest from the recent spots (spread round the arena), less
+-- a penalty for being further than far_party from the party's centre (not
+-- always the far corner). If none fits, the candidate that comes closest to
+-- fitting. rand(lo, hi) gives a number between lo and hi. Returns the point
+-- and whether it met every rule.
+function Emerge_Point(w, h, troops, others, recent, rand, rules)
+  rules = rules or EMERGE_PLACEMENT
+  local m = rules.margin
+  local cx, cy, n = 0, 0, 0
+  for _, t in ipairs(troops or {}) do cx, cy, n = cx + t.x, cy + t.y, n + 1 end
+  if n > 0 then cx, cy = cx / n, cy / n else cx, cy = w / 2, h / 2 end
+  local best, best_score, fallback, fallback_fit
+  for _ = 1, rules.candidates do
+    local p = {x = rand(m, w - m), y = rand(m, h - m)}
+    local d_troop, d_other = nearest(p, troops), nearest(p, others)
+    local fit = math.min(d_troop / rules.min_troop, d_other / rules.min_spacing)
+    if fit >= 1 then
+      local spread = math.min(nearest(p, recent), 150)
+      local d_party = math.distance(p.x, p.y, cx, cy)
+      local score = spread - 0.5 * math.max(0, d_party - rules.far_party) + rand(0, 10)
+      if not best_score or score > best_score then best, best_score = p, score end
+    elseif not fallback_fit or fit > fallback_fit then
+      fallback, fallback_fit = p, fit
+    end
+  end
+  if best then return best, true end
+  return fallback, false
+end
+
+-- the troops, the enemies an emerging one keeps clear of, and the spots
+-- already coming up, for an arena
+local function emerge_context(arena)
+  local troops, others = {}, {}
+  for _, team in ipairs((Helper.Unit and Helper.Unit.teams) or {}) do
+    for _, t in ipairs(team.troops or {}) do if not t.dead then troops[#troops + 1] = t end end
+  end
+  if arena.main and main.current and main.current.enemies then
+    for _, e in ipairs(arena.main:get_objects_by_classes(main.current.enemies)) do
+      if not e.dead and (Enemy_Spawn_Style(e.type) == 'emerge' or e.type == 'spawner') then others[#others + 1] = e end
+    end
+  end
+  for _, p in ipairs(arena.emerging or {}) do others[#others + 1] = p end
+  return troops, others
+end
+
+-- The floor marker and the rise. Makes the enemy (Spawn_Enemy) at the end,
+-- unless a blast went off first.
+EmergeMarker = Object:extend()
+EmergeMarker.__class_name = 'EmergeMarker'
+EmergeMarker:implement(GameObject)
+function EmergeMarker:init(args)
+  self:init_game_object(args)
+  self.elapsed = 0
+  self.rs = self.rs or 14
+  local fns = enemy_to_class and enemy_to_class[self.enemy_type]
+  -- no_body: only the telegraph, no rising body (a miniboss)
+  self.draw_body = not self.no_body and fns and fns.draw_body or nil
+  -- the laser's blue unless told otherwise
+  local base = self.color or (blue and blue[0])
+  self.color = base and base:clone()
+end
+
+function EmergeMarker:finish(spawn)
+  if self.dead then return end
+  self.dead = true
+  local arena = self.arena
+  for i, p in ipairs(arena.emerging or {}) do
+    if p == self then table.remove(arena.emerging, i); break end
+  end
+  arena.spawn_manager.pending_spawns = arena.spawn_manager.pending_spawns - 1
+  if spawn then
+    local enemy = Spawn_Enemy(arena, self.enemy_type, {x = self.x, y = self.y}, nil, nil, self.extra)
+    if self.on_spawn then self.on_spawn(enemy) end
+  end
+end
+
+function EmergeMarker:update(dt)
+  self:update_game_object(dt)
+  if self.dead then return end
+  if self.arena.spawn_epoch ~= self.epoch then return self:finish(false) end
+  local before = self.elapsed
+  self.elapsed = self.elapsed + dt
+  if before < EMERGE_TELEGRAPH and self.elapsed >= EMERGE_TELEGRAPH then
+    -- breaks the ground: a burst of grit and the stomp's impact sound
+    if earth2 then earth2:play{pitch = random:float(1.1, 1.3), volume = 0.35} end
+    if HitParticle and self.arena.effects then
+      for _ = 1, 6 do
+        HitParticle{group = self.arena.effects, x = self.x, y = self.y, color = self.color,
+          v = random:float(40, 80), r = random:float(0, 2 * math.pi), duration = 0.4}
+      end
+    end
+  end
+  if self.elapsed >= EMERGE_TELEGRAPH + EMERGE_RISE then self:finish(true) end
+end
+
+-- how far up the body is, 0 to 1 (0 while telegraphing)
+function EmergeMarker:rise()
+  return math.clamp((self.elapsed - EMERGE_TELEGRAPH) / EMERGE_RISE, 0, 1)
+end
+
+-- the telegraph: a soft pool filling toward a pulsing rim, in the enemy's
+-- colour, as the mortar's Stomp warning does
+function EmergeMarker:draw_ground()
+  local progress = math.min(self.elapsed / EMERGE_TELEGRAPH, 1)
+  local pulse = 1 + 0.06 * math.sin(self.elapsed * 14)
+  local inner = self.color:clone(); inner.a = 0.3
+  local outer = self.color:clone(); outer.a = 0.04
+  graphics.gradient_circle(self.x, self.y, self.rs * pulse, inner, outer)
+  local fill = self.color:clone(); fill.a = 0.25
+  graphics.circle(self.x, self.y, self.rs * progress, fill)
+  local rim = self.color:clone(); rim.a = 0.5 + 0.4 * progress
+  graphics.circle(self.x, self.y, self.rs * pulse, rim, 1 + progress)
+end
+
+-- the rise: the enemy's own body, growing and fading in
+function EmergeMarker:draw()
+  local r = self:rise()
+  if r <= 0 or not self.draw_body then return end
+  local color = self.color:clone(); color.a = r
+  local s = 0.3 + 0.7 * r
+  graphics.push(self.x, self.y, self.r or 0, s, s)
+  self:draw_body(color)
+  graphics.pop()
+end
+
+-- A miniboss comes up on the stage, not in from off screen: one bigger
+-- telegraph, in red, at an Emerge_Point of its own rules (further from the
+-- screen's edges, as far from every troop as a laser), then the miniboss
+-- itself EMERGE_TELEGRAPH + EMERGE_RISE later. No rising body is drawn:
+-- only the telegraph. extra goes to Spawn_Enemy; on_spawn is called with
+-- the enemy. A blast before it is up cancels it (the marker's epoch).
+MINIBOSS_EMERGE_PLACEMENT = {margin = 60, min_troop = 110, min_spacing = 40, far_party = 200, candidates = 20, history = 4}
+MINIBOSS_EMERGE_RADIUS = 26
+function Spawn_Emerging_Miniboss(arena, enemy_type, extra, on_spawn)
+  local sm = arena.spawn_manager
+  arena.emerging = arena.emerging or {}
+  local troops, others = emerge_context(arena)
+  local p = Emerge_Point(gw, gh, troops, others, arena.emerge_history or {},
+    function(lo, hi) return random:float(lo, hi) end, MINIBOSS_EMERGE_PLACEMENT)
+  sm.pending_spawns = sm.pending_spawns + 1
+  local marker = EmergeMarker{group = arena.main, arena = arena, x = p.x, y = p.y, r = 0,
+    enemy_type = enemy_type, epoch = arena.spawn_epoch, rs = MINIBOSS_EMERGE_RADIUS,
+    color = red and red[0], no_body = true, extra = extra, on_spawn = on_spawn}
+  table.insert(arena.emerging, marker)
+  return marker
+end
+
+-- Sends amount enemies of an emerging type: each at its own Emerge_Point.
+-- Counts them in sm.pending_spawns until they are made or cancelled.
+function Spawn_Emerging(arena, enemy_type, amount)
+  local sm = arena.spawn_manager
+  arena.emerging = arena.emerging or {}
+  arena.emerge_history = arena.emerge_history or {}
+  for _ = 1, amount or 1 do
+    local troops, others = emerge_context(arena)
+    local p = Emerge_Point(gw, gh, troops, others, arena.emerge_history,
+      function(lo, hi) return random:float(lo, hi) end)
+    table.insert(arena.emerge_history, p)
+    while #arena.emerge_history > EMERGE_PLACEMENT.history do table.remove(arena.emerge_history, 1) end
+    sm.pending_spawns = sm.pending_spawns + 1
+    local face = 0
+    if troops[1] then face = math.atan2(troops[1].y - p.y, troops[1].x - p.x) end
+    -- in the main group, whose ground pass draws the telegraph under units
+    local marker = EmergeMarker{group = arena.main, arena = arena, x = p.x, y = p.y, r = face,
+      enemy_type = enemy_type, epoch = arena.spawn_epoch}
+    table.insert(arena.emerging, marker)
+  end
+end
+
+-- ===================================================================
 -- Crossing packs: swarmers that cross the arena on one heading, in
 -- formation, instead of chasing the party. A level asks for them with
 -- spawn_director.crossing (see Crossing_Config). Each member is a Zergling
@@ -1250,16 +1524,31 @@ CROSSING_EDGES = {'left', 'right', 'top', 'bottom'}
 CROSSING_EDGE_MARGIN = 20
 -- A member this far outside the screen, after it has been on it, has left.
 CROSSING_EXIT_BUFFER = 30
+-- A pack is a tight bunch: a swarmer's body is 14 x 7 px (enemy_size_to_xy
+-- 'swarmer', drawn a little larger), long along its heading, so ranks sit a
+-- body's length apart and members abreast a body's width apart, each rank
+-- shifted half a place sideways so the bunch packs like a honeycomb, not a
+-- grid. Enemies do not collide with each other (the arena turns that off);
+-- only separation steering keeps them apart, so a member steers away from a
+-- pack-mate only when nearly on top of it (separation), not at the usual
+-- ENEMY_SEPARATION_RADIUS, and the whole pack lands at once, so it keeps its
+-- shape all the way across.
 CROSSING_DEFAULTS = {
-  size = {4, 6},      -- members in a pack (rolled), before the wave's growth
-  every = 7,          -- seconds between packs (jittered by SPAWN_DIRECTOR_JITTER)
-  first = 3,          -- seconds into a wave before the first pack
-  packs = 2,          -- packs' worth of members alive at once, at the largest size
+  size = {8, 12},     -- members in a pack (rolled), before the wave's growth
+  speed = 0.5,        -- a member's pace, as a share of a chasing swarmer's
+  every = 6,          -- seconds between packs (jittered by SPAWN_DIRECTOR_JITTER)
+  first = 0.3,        -- seconds into a wave before the first pack
+  packs = 3,          -- packs' worth of members alive at once, at the largest size
   reenter = false,    -- turn back across at the far side instead of leaving
   aim = 'center',     -- 'center' or 'party': what a pack's heading points at
   spread = 50,        -- the aim point is jittered this far (px) each way
-  spacing = 16,       -- px between members, abreast and rank to rank
-  width = 3,          -- members abreast in a rank
+  along = 16,         -- px from rank to rank, along the heading (body 14 long)
+  across = 10,        -- px between members abreast (body 7 wide)
+  jitter = 1,         -- each member's place is jittered this far (px) each way
+  separation = 4,     -- steer from a pack-mate nearer than twice this (px)
+  mode = 'cross',     -- 'cross': walk a heading across; 'chase': track the party
+  chase_separation = 6, -- separation for a chasing pack, which piles up on a troop
+  width = nil,        -- members abreast; nil: about as wide as the pack is long
 }
 
 -- A level's crossing config with the defaults filled in.
@@ -1269,6 +1558,7 @@ function Crossing_Config(cfg)
   for k, v in pairs(cfg or {}) do c[k] = v end
   if type(c.size) == 'number' then c.size = {c.size, c.size} end
   c.edges = c.edges or CROSSING_EDGES
+  if c.mode == 'chase' and not (cfg and cfg.separation) then c.separation = c.chase_separation end
   return c
 end
 
@@ -1281,19 +1571,34 @@ function Crossing_Entry(edge, t)
   else return {x = t * gw, y = gh + m} end
 end
 
+-- Members abreast for a pack of n: the given width, or as many as make the
+-- bunch about as wide as it is long.
+function Crossing_Width(n, along, across, width)
+  if width then return width end
+  return math.max(1, math.floor(math.sqrt(n * along / across) + 0.5))
+end
+
 -- Member places of a pack of n entering at entry on heading: ranks of width
--- abreast, square to the heading and centred on its line, each rank spacing
--- behind the one before (further outside the screen).
-function Crossing_Formation(entry, heading, n, spacing, width)
+-- abreast, square to the heading and centred on its line, each rank along
+-- px behind the one before (further outside the screen), members across px
+-- apart, every other rank shifted half a place sideways. rand(lo, hi), when
+-- given, jitters each place by up to jitter px each way.
+function Crossing_Formation(entry, heading, n, along, across, width, jitter, rand)
   local fx, fy = math.cos(heading), math.sin(heading)
   local sx, sy = -fy, fx
+  width = Crossing_Width(n, along, across, width)
   local out = {}
   for i = 1, n do
     local rank = math.floor((i - 1) / width)
     local in_rank = math.min(width, n - rank * width)
     local file = (i - 1) % width
-    local lateral = (file - (in_rank - 1) / 2) * spacing
-    local back = rank * spacing
+    local lateral = (file - (in_rank - 1) / 2) * across
+    if rank % 2 == 1 and in_rank == width then lateral = lateral + across / 2 end
+    local back = rank * along
+    if rand and jitter and jitter > 0 then
+      lateral = lateral + rand(-jitter, jitter)
+      back = math.max(0, back + rand(-jitter, jitter))
+    end
     out[i] = {x = entry.x + sx * lateral - fx * back, y = entry.y + sy * lateral - fy * back}
   end
   return out
@@ -1319,7 +1624,7 @@ function Crossing_Pack_Plan(c, n, target, rand)
   local aim = {x = target.x + rand(-c.spread, c.spread), y = target.y + rand(-c.spread, c.spread)}
   local heading = math.atan2(aim.y - entry.y, aim.x - entry.x)
   return {edge = edge, entry = entry, aim = aim, heading = heading,
-    members = Crossing_Formation(entry, heading, n, c.spacing, c.width)}
+    members = Crossing_Formation(entry, heading, n, c.along, c.across, c.width, c.jitter, rand)}
 end
 
 -- A re-entering member's heading back across when it leaves the screen: the
@@ -1344,19 +1649,28 @@ function Crossing_Return_Heading(enemy)
   return heading
 end
 
--- Sends a planned pack: each member after the spawn warning, unless a blast
--- has gone off since (arena.spawn_epoch).
+-- The args a pack member is made with. A crossing member walks the pack's
+-- heading and leaves (or re-enters) at the far side; a chasing member
+-- (pack.chase) tracks the party with its pack-mates and never leaves. Both
+-- count under the packs' slot and keep the pack's pace and spacing.
+function Crossing_Member_Args(pack)
+  return {
+    crossing = not pack.chase or nil, crossing_reenter = (not pack.chase and pack.reenter) or nil,
+    crossing_pack = pack, director_slot = 'crossing', speed_share = pack.speed,
+  }
+end
+
+-- Sends a planned pack: every member together after the spawn warning (so
+-- none gets a head start on the rest), unless a blast has gone off since
+-- (arena.spawn_epoch). Their places do not overlap, so they can land at once.
 function Spawn_Crossing_Pack(arena, plan, pack)
   local sm, epoch = arena.spawn_manager, arena.spawn_epoch
   for i, p in ipairs(plan.members) do
     sm.pending_spawns = sm.pending_spawns + 1
-    arena.t:after((WAVE_SPAWN_WARNING_TIME or 1.25) + (i - 1) * 0.05, function()
+    arena.t:after(WAVE_SPAWN_WARNING_TIME or 1.25, function()
       sm.pending_spawns = sm.pending_spawns - 1
       if arena.spawn_epoch ~= epoch then return end
-      Spawn_Enemy(arena, 'swarmer', p, nil, plan.heading, {
-        crossing = true, crossing_pack = pack, crossing_reenter = pack.reenter,
-        director_slot = 'crossing',
-      })
+      Spawn_Enemy(arena, 'swarmer', p, nil, plan.heading, Crossing_Member_Args(pack))
     end)
   end
 end
@@ -1380,9 +1694,10 @@ function SpawnManager:tick_crossing(dt, counts)
     target = Helper.Unit:get_player_location() or target
   end
   local plan = Crossing_Pack_Plan(c, n, target, function(lo, hi) return random:float(lo, hi) end)
-  Spawn_Crossing_Pack(self.arena, plan, {reenter = c.reenter, spread = c.spread})
+  Spawn_Crossing_Pack(self.arena, plan, {reenter = c.reenter, spread = c.spread, speed = c.speed,
+    separation = c.separation, chase = c.mode == 'chase'})
   d.pending['crossing'] = (d.pending['crossing'] or 0) + n
-  self.arena.t:after((WAVE_SPAWN_WARNING_TIME or 1.25) + n * 0.05 + 0.15, function()
+  self.arena.t:after((WAVE_SPAWN_WARNING_TIME or 1.25) + 0.15, function()
     d.pending['crossing'] = math.max(0, (d.pending['crossing'] or 0) - n)
   end)
   local j = SPAWN_DIRECTOR_JITTER or 0
@@ -1662,7 +1977,7 @@ function SpawnManager:count_alive_by_class()
       -- so they're counted separately and excluded from the specials tally.
       if SMALL_SPECIAL_TYPES and SMALL_SPECIAL_TYPES[e.type] then
         counts.small_specials = counts.small_specials + 1
-      elseif e.class == 'special_enemy' then
+      elseif e.class == 'special_enemy' or e.class == 'miniboss' then
         counts.specials = counts.specials + 1
       else
         counts.basics = counts.basics + 1
@@ -1714,6 +2029,8 @@ end
 function Spawn_Group_With_Location(arena, group_data, wave_spawn_location, on_finished, path_heading_override)
     local type, amount, spawn_type = group_data[1], group_data[2], group_data[3]
     amount = amount or 1
+    -- a type that comes up out of the ground picks its own spots in the arena
+    if Enemy_Spawn_Style(type) == 'emerge' then return Spawn_Emerging(arena, type, amount) end
 
     arena.last_spawn_point = wave_spawn_location
 
@@ -1851,12 +2168,13 @@ function Spawn_Enemy(arena, type, location, offset, path_heading, extra)
   -- Specials get the louder danger cue; everything else gets a very faint
   -- spawn tick so a wave has a soft presence without cluttering the mix when
   -- a whole clump pops in at once.
-  if enemy and enemy.class == 'special_enemy' then
+  if enemy and (enemy.class == 'special_enemy' or enemy.class == 'miniboss') then
     Spawn_Special_Sound(arena)
   else
     spawn1:play{pitch = random:float(0.9, 1.1), volume = 0.08}
   end
   Spawn_Enemy_Effect(arena, enemy)
+  return enemy
 end
 
 -- Distinct cue for special enemies appearing. A low-pitched chime so it reads

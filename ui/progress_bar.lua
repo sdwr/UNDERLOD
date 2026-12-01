@@ -42,6 +42,9 @@ function ProgressBar:init(args)
     end
     self.label_color = fg[0]:clone()
     self.quota_color = Color(0.78, 0.62, 1, 1)
+    self.core_rgb = {0.66, 0.42, 1}
+    self.miniboss_rgb = {1, 0.3, 0.25}
+    self.miniboss_label_color = Color(1, 0.55, 0.5, 1)
   end
 end
 
@@ -50,17 +53,44 @@ function ProgressBar:update(dt)
   if self.cores then self:update_cores(dt) end
 end
 
+-- What the wave's bar shows, from the spawn manager and the arena:
+-- {mode = 'cores', text = 'collected/quota', share = collected/quota} on a
+-- core wave; {mode = 'miniboss', text = its name, share = its hp left} on a
+-- miniboss wave (full until it arrives, empty once killed); nil otherwise.
+function Wave_Hud(sm, arena)
+  if not sm then return nil end
+  if sm.miniboss then
+    local m = sm.miniboss_unit
+    return {mode = 'miniboss', text = sm.miniboss.name,
+      share = Miniboss_Hp_Share(m and m.hp, m and m.max_hp, sm.miniboss_killed)}
+  end
+  if sm.core_quota then
+    local collected = math.min((arena and arena.wave_cores) or 0, sm.core_quota)
+    return {mode = 'cores', text = collected .. '/' .. sm.core_quota, collected = collected,
+      share = sm.core_quota > 0 and collected / sm.core_quota or 0}
+  end
+  return nil
+end
+
 -- A core bar is the level's waves' (its parent is the arena): it fills with
 -- the wave's cores collected against its quota, eased so a pickup is seen to
--- land, and drains back as the next wave starts.
+-- land, and drains back as the next wave starts. On a miniboss wave it is
+-- the miniboss's hp, in red, draining as it is hurt, with its name where the
+-- count was.
 function ProgressBar:update_cores(dt)
   local arena = self.parent
   local sm = arena and arena.spawn_manager
   local seg = self.segments[1]
   if not sm or not seg then return end
+  local hud = Wave_Hud(sm, arena)
+  self.hud = hud
   self.quota = sm.core_quota
-  self.collected = math.min(arena.wave_cores or 0, self.quota or 0)
-  local share = (self.quota and self.quota > 0) and self.collected / self.quota or 0
+  self.collected = hud and hud.collected or 0
+  local share = hud and hud.share or 0
+  local want = (hud and hud.mode == 'miniboss') and self.miniboss_rgb or self.core_rgb
+  if want and seg.segment_color then
+    seg.segment_color.r, seg.segment_color.g, seg.segment_color.b = want[1], want[2], want[3]
+  end
   self.core_shown = (self.core_shown or 0) + (share - (self.core_shown or 0)) * math.min(1, (dt or 0) * 12)
   seg.progress = self.core_shown * seg.max_progress
 end
@@ -82,13 +112,15 @@ function ProgressBar:draw()
     )
   graphics.pop()
 
-  if self.cores and self.quota then
+  if self.cores and self.hud then
     local a = math.min(1, self.bgcolor.a or 1)
-    -- the count, right-aligned against the bar's left end
-    self.quota_color.a = a
-    local text = self.collected .. '/' .. self.quota
+    -- the count, or the miniboss's name, right-aligned against the bar's
+    -- left end
+    local color = self.hud.mode == 'miniboss' and self.miniboss_label_color or self.quota_color
+    color.a = a
+    local text = self.hud.text
     local w = pixul_font:get_text_width(text)
-    graphics.print_centered(text, pixul_font, self.x - self.shape.w/2 - 8 - w/2, self.y, 0, 1, 1, nil, nil, self.quota_color)
+    graphics.print_centered(text, pixul_font, self.x - self.shape.w/2 - 8 - w/2, self.y, 0, 1, 1, nil, nil, color)
   end
 end
 

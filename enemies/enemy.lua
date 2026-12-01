@@ -24,6 +24,10 @@ function Enemy:init(args)
     -- Enemies that pass through others (the dart) neither steer away from
     -- them nor are steered around.
     if self.passes_through or other.passes_through then return false end
+    -- Members of one crossing pack keep their bunch: they walk the same
+    -- heading at the same pace and separate from each other only at close
+    -- range (Enemy:update_move_path_across).
+    if self.crossing_pack and self.crossing_pack == other.crossing_pack then return false end
     local self_special = self.class == 'special_enemy' or self.class == 'boss' or self.class == 'miniboss'
     local other_special = other.class == 'special_enemy' or other.class == 'boss' or other.class == 'miniboss'
     local self_normal_swarmer = self.type == 'swarmer' and not self.special_swarmer_type
@@ -531,6 +535,14 @@ function Enemy:update_movement()
 end
 
 function Enemy:acquire_target_seek()
+  -- A chasing pack's members share one target, the troop closest to whichever
+  -- of them picks first, so the pack stays one bunch.
+  local pack = self.crossing_pack
+  if pack and pack.chase then
+    if not pack.target or pack.target.dead then pack.target = Helper.Target:get_closest_enemy(self) end
+    self.target = pack.target
+    return self.target ~= nil
+  end
   -- 30% chance to target critters
   if random:float(0, 1) < ENEMY_CHANCE_TO_TARGET_CRITTER then
     self.target = Helper.Target:get_closest_enemy(self)
@@ -736,6 +748,12 @@ function Enemy:update_move_seek()
   -- 3. Apply final steering adjustments in all active cases.
   self:rotate_towards_velocity(0.5)
   self:steering_separate(ENEMY_SEPARATION_RADIUS, {Enemy}, ENEMY_SEPARATION_WEIGHT, self._sep_comparator)
+  -- a chasing pack keeps apart from itself only at close range
+  local pack = self.crossing_pack
+  if pack then
+    self:steering_separate(pack.separation or 6, {Enemy}, ENEMY_SEPARATION_WEIGHT,
+      function(other) return other.crossing_pack == pack end)
+  end
 
   -- 4. Return true because the movement action is successfully ongoing.
   return true
@@ -784,6 +802,13 @@ function Enemy:update_move_path_across()
   self:seek_point(tx, ty, SEEK_DECELERATION, get_seek_weight_by_enemy_type(self.type))
   self:rotate_towards_velocity(0.5)
   self:steering_separate(ENEMY_SEPARATION_RADIUS, {Enemy}, ENEMY_SEPARATION_WEIGHT, self._sep_comparator)
+  -- a crossing pack's members keep apart from each other only when nearly
+  -- on top of one another, so the pack holds its bunch
+  local pack = self.crossing_pack
+  if pack then
+    self:steering_separate(pack.separation or 4, {Enemy}, ENEMY_SEPARATION_WEIGHT,
+      function(other) return other.crossing_pack == pack end)
+  end
   return true
 end
 
@@ -816,6 +841,9 @@ function Enemy:draw()
   end
   self:draw_cast_timer()
   self:draw_targeted()
+  -- Focus's marks (a prestige node): a pip each over its head, on top of
+  -- its body (nothing to do for an enemy no Focus arrow has hit)
+  if self.focus_stacks and self.focus_stacks > 0 then Prestige.draw_focus(self) end
 end
 
 function Enemy:on_collision_enter(other, contact)

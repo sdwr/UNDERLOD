@@ -22,7 +22,8 @@ function CombatLevel:on_character_selected(character)
   end)
 end
 
--- A wave's quota is collected (SpawnManager:update). The blast goes off from
+-- A wave's quota is collected, or its miniboss killed (SpawnManager:update).
+-- The blast goes off from
 -- the party: a ring that kills every enemy left (they drop nothing), takes
 -- every core still on the floor, with a flash, a shake and a sound; the
 -- party is healed and the fallen brought back. Once the ring is out the next
@@ -81,6 +82,21 @@ function CombatLevel:wave_complete()
   end
 end
 
+-- A miniboss wave's miniboss is coming (SpawnManager:spawn_miniboss): its
+-- name, a moment, in the middle of the screen.
+function CombatLevel:announce_miniboss(name)
+  if self.died then return end
+  if self.wave_text then self.wave_text.dead = true end
+  local text = Text2{group = self.ui, x = gw/2 + self.offset_x, y = gh/2 - 32 + self.offset_y, lines = {
+    {text = '[wavy_mid, red]' .. string.lower(name), font = fat_font, alignment = 'center'},
+  }}
+  self.wave_text = text
+  self.t:after(2, function()
+    text.dead = true
+    if self.wave_text == text then self.wave_text = nil end
+  end)
+end
+
 -- The level is cleared: its last wave's blast is out (award is what
 -- Prestige.wave_cleared said), or the boss or the debug arena's quota fell
 -- (SpawnManager, with no award yet).
@@ -108,10 +124,11 @@ function CombatLevel:level_clear(award)
     }))
   end
   if Is_Boss_Level(self.level) then
-    if self.level == 6 then USER_STATS.stompy_defeated = USER_STATS.stompy_defeated + 1
-    elseif self.level == 11 then USER_STATS.dragon_defeated = USER_STATS.dragon_defeated + 1
-    elseif self.level == 16 then USER_STATS.heigan_defeated = USER_STATS.heigan_defeated + 1
-    elseif self.level == 21 then USER_STATS.final_boss_defeated = USER_STATS.final_boss_defeated + 1
+    local boss = Is_Boss_Level(self.level)
+    if boss == 'stompy' then USER_STATS.stompy_defeated = USER_STATS.stompy_defeated + 1
+    elseif boss == 'dragon' then USER_STATS.dragon_defeated = USER_STATS.dragon_defeated + 1
+    elseif boss == 'heigan' then USER_STATS.heigan_defeated = USER_STATS.heigan_defeated + 1
+    elseif boss == 'final_boss' then USER_STATS.final_boss_defeated = USER_STATS.final_boss_defeated + 1
     end
   end
   if Stats_Level_Complete then Stats_Level_Complete() end

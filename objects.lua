@@ -309,11 +309,10 @@ function Unit:config_physics_object()
     --heigan had 1000, stompy had 10000, dragon had default
     self:set_as_steerable(self.max_v, MAX_BOSS_FORCE, 2*math.pi, 2)
 
-  elseif self.class == 'miniboss' then
-    --ignore for now
-  elseif self.class == 'special_enemy' then
-
-    self:set_damping(get_damping_by_unit_class(self.class))
+  elseif self.class == 'miniboss' or self.class == 'special_enemy' then
+    -- a miniboss moves as a special enemy does (the minibosses are made
+    -- from special enemies: enemies/miniboss/variant.lua)
+    self:set_damping(get_damping_by_unit_class('special_enemy'))
     self:set_restitution(SPECIAL_ENEMY_RESTITUTION)
     self:set_friction(ENEMY_FRICTION)
 
@@ -693,7 +692,7 @@ function Unit:draw_cast_timer()
 
     local bodySize = self.shape.rs or self.shape.w/2 or 5
 
-    if self.class == 'special_enemy' then
+    if self.class == 'special_enemy' or self.class == 'miniboss' then
       -- Unified special-enemy windup ring: a hollow ring that contracts from an
       -- outer radius down to the unit's body as the cast charges, snapping onto
       -- the body at the moment of fire. This is the only attack telegraph.
@@ -876,9 +875,6 @@ function Unit:calculate_stats(first_run)
   self.base_area_dmg_m = 1
   self.base_area_size_m = 1
   self.base_def = 25
-  -- troop types with an armour of their own (TROOP_BASE_STATS)
-  local own_troop_stats = self.is_troop and TROOP_BASE_STATS and TROOP_BASE_STATS[self.character]
-  if own_troop_stats and own_troop_stats.def then self.base_def = own_troop_stats.def end
   self.class_hp_a = 0
   self.class_dmg_a = 0
   self.class_def_a = 0
@@ -942,7 +938,7 @@ function Unit:calculate_stats(first_run)
     self.knockback_resistance = 0.9
   end
 
-  if self.class == 'regular_enemy' or self.class == 'special_enemy' then
+  if self.class == 'regular_enemy' or self.class == 'special_enemy' or self.class == 'miniboss' then
     local enemy_stats = enemy_type_to_stats[self.type]
     if enemy_stats then
       for stat, amt in pairs(enemy_stats) do
@@ -1035,6 +1031,8 @@ function Unit:calculate_stats(first_run)
   end
 
   self.mvspd = (self.base_mvspd + self.class_mvspd_a + self.buff_mvspd_a)*self.class_mvspd_m*self.buff_mvspd_m*self.slow_mvspd_m*elemental_slow_m
+  -- a unit with a pace of its own (a crossing pack's members)
+  if self.speed_share then self.mvspd = self.mvspd * self.speed_share end
   self.max_v = self.mvspd
 
 

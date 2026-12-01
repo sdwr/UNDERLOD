@@ -114,7 +114,7 @@ Start_New_Run = function() return {level = 1, units = {}, gold = 8, prestige_run
 Save_Run = function(d) system.save_run(d) end
 Get_Basic_Unit = function(c) return {character = c, level = 1, xp = 0, items = {}} end
 UNIT_LEVEL_TO_NUMBER_OF_TROOPS = {[1] = 2, [2] = 3, [3] = 4}
-Is_Boss_Level = function(l) return (l == 6 and 'stompy') or (l == 11 and 'dragon') or nil end
+Is_Boss_Level = function(l) return (l == 10 and 'stompy') or (l == 20 and 'dragon') or nil end
 LEVEL_SPAWN_POOLS = {[1] = {spawn_director = {setpoints = {swarmer = 15, tank = 1}}}, [2] = {specials = {{type = 'pulsar', at = 0.3}}}}
 SCALED_ENEMY_HP = function(level, base) return base end
 dofile('items/constants.lua')
@@ -151,10 +151,10 @@ local function click(id)
 end
 
 -- one view, any rectangle: the tree is scaled to fit it whole (up to
--- TREE_VIEW_MAX_SCALE) and centred on the first node
+-- TREE_VIEW_MAX_SCALE) and centred on the Archer
 local V = Prestige.VIEW
-check(V.w == 450 and V.h == 560 and V.cx == 0 and V.cy == 0, 'the view box is centred on the first node')
-for _, rect in ipairs{{0, 0, 450, 560}, {100, 50, 225, 560}, {700, 80, 1200, 400}, {0, 0, 4000, 4000}} do
+check(V.w == 700 and V.h == 740 and V.cx == 0 and V.cy == 0, 'the view box is centred on the Archer')
+for _, rect in ipairs{{0, 0, 700, 740}, {100, 50, 225, 560}, {700, 80, 1200, 400}, {0, 0, 4000, 4000}} do
   local L = view:set_rect(rect[1], rect[2], rect[3], rect[4], 1)
   check(math.abs(L.s - math.min(rect[3]/V.w, rect[4]/V.h, TREE_VIEW_MAX_SCALE)) < 1e-9, 'scale fits the rectangle')
   check(L.ox == rect[1] + rect[3]/2 and L.oy == rect[2] + rect[4]/2, 'centred in it')
@@ -162,37 +162,68 @@ end
 check(view.L.s == TREE_VIEW_MAX_SCALE and TREE_VIEW_MAX_SCALE == 1.5, 'never more than 1.5 times its size')
 -- a view box off the first node moves the tree so the box's middle is centred
 V.cx, V.cy = -100, 50
-local L = view:set_rect(0, 0, 450, 560, 1)
-check(L.ox == 225 + 100 and L.oy == 280 - 50, 'an off-centre box is centred')
+local L = view:set_rect(0, 0, 700, 740, 1)
+check(L.ox == 350 + 100 and L.oy == 370 - 50, 'an off-centre box is centred')
 V.cx, V.cy = 0, 0
 view:set_rect(200, 100, 900, 600, 0.75)
 
 Prestige.new_run(1)
 view:reveal()
-check(view:node_alpha('power') == 0, 'dark at first')
+check(view:node_alpha('focus') == 0 and view.appear.archer.at < view.appear.focus.at, 'dark at first, the held Archer coming up first')
 frame(60)
 for _, n in ipairs(Prestige.NODES) do check(view:node_alpha(n.id) == 1, n.id .. ' comes up within a second') end
 
 -- pointing: only inside the rectangle
 mouse_x, mouse_y = 10, 10; frame()
 check(view.hovered == nil, 'nothing is pointed at outside the view')
-point_at('power'); view:update(0, mouse_x, mouse_y, false)
+point_at('focus_b0'); view:update(0, mouse_x, mouse_y, false)
 check(view.hovered == nil, 'or while it is not active')
-check(view:update(0, mouse_x, mouse_y, true) == true and view.hovered.id == 'power', 'the first node can be bought')
-check(view:node_title(Prestige.NODE['archer_l2']) == 'Archer damage' and view:node_effect(Prestige.NODE['archer_l2']) == '+20% damage for the Archer', 'nodes say what they do')
-check(view:node_effect(Prestige.NODE['archer']) == 'Adds 3 Archers to your party', 'a unit says what it adds')
-check(view:node_title(Prestige.NODE['power']) == '+20% damage' and view:node_effect(Prestige.NODE['power']) == 'Every troop deals 20% more damage', 'and the first node')
-check(view:node_effect(Prestige.NODE['archer_a1']) == '+20% damage' and view:node_effect(Prestige.NODE['archer_b1']) == '+15% attack speed' and view:node_effect(Prestige.NODE['archer_bn']) == '20% chance to repeat every attack', 'set pieces say their numbers')
+check(view:update(0, mouse_x, mouse_y, true) == true and view.hovered.id == 'focus_b0', 'the bead each way out of the middle can be bought straight away')
+check(view:update(0, mouse_x, mouse_y, true) and view:node_title(Prestige.NODE.focus) == 'Focus' and view:node_effect(Prestige.NODE.focus):find('+5% damage taken', 1, true), 'nodes say what they do, with their numbers')
+check(view:node_title(Prestige.NODE.archer) == 'Archer' and view:node_effect(Prestige.NODE.archer):find('Always held', 1, true), 'the Archer says it is always held')
+check(view:node_title(Prestige.NODE.out_n_ne) == '+5% damage' and view:node_title(Prestige.NODE.out_se_s) == '+5% move speed' and view:node_effect(Prestige.NODE['repeat']) == '20% chance to fire twice', 'beads and set nodes say their numbers')
+local tip = view:tooltip_lines(Prestige.NODE.splash)
+check(#tip == 3 and tip[1].text == 'Splash' and tip[2].text == 'Arrows splash 40% damage within 15 px' and tip[3].text == 'Not connected', 'a tooltip is three lines: name, what it does, and why it cannot be bought yet')
+tip = view:tooltip_lines(Prestige.NODE.spread_b0)
+check(#tip == 3 and tip[1].text == '+5% damage' and tip[2].text == 'Stacks with other beads' and tip[3].text == 'Click to buy', 'a bead: name, a few words, click to buy')
+for _, n in ipairs(Prestige.NODES) do
+  local lines = view:tooltip_lines(n)
+  check(#lines == 3, n.id .. ': a three-line tooltip')
+  for _, line in ipairs(lines) do check(line.text ~= Prestige.BRANCHES[n.branch].name and not line.text:find(' point', 1, true) or line.text == 'No points left', n.id .. ': no branch line, no price line: ' .. line.text) end
+  check(#n.text <= 75 and not n.text:find('\n', 1, true), n.id .. ' says what it does in one short line (' .. #n.text .. ')')
+end
+point_at('precision'); frame()
+check(view:update(0, mouse_x, mouse_y, true) == false, 'a node further out is not clickable yet')
+tip = view:tooltip_lines(Prestige.NODE.precision)
+check(tip[#tip].text == 'Not connected', 'and its tooltip says why')
+for _, n in ipairs(Prestige.NODES) do
+  for _, line in ipairs(view:tooltip_lines(n)) do check(not line.text:find('comes first', 1, true), n.id .. ': nothing comes first') end
+end
 
 -- buying and handing back
-click('archer_a1'); check(played.deny == 1 and view.toast.text == '+20% damage comes first' and changes == 0, 'the first node comes first')
-click('power'); check(Prestige.has('power') and played.nodeBig == 1 and changes == 1, 'bought, with its sound, and the host told')
-click('archer_a1'); check(Prestige.has('archer_a1') and played.node == 1 and changes == 2 and Prestige.points() == 0, 'a bead')
-click('archer_haste'); check(not Prestige.has('archer_haste') and view.toast.text == 'No points left', 'no points, no node')
-local tip = view:tooltip_lines(Prestige.NODE['archer_haste'])
+click('precision'); check(played.deny == 1 and view.toast.text == 'Not connected' and changes == 0, 'a node not yet reached is refused')
+click('focus'); check(not Prestige.has('focus') and played.deny == 2 and view.toast.text == 'Not connected', 'a first notable waits for its bead')
+click('focus_b0'); check(Prestige.has('focus_b0') and played.node == 1 and changes == 1, 'the bead bought, with the small sound, and the host told')
+click('focus'); check(Prestige.has('focus') and played.nodeBig == 1 and changes == 2, 'then the notable, with its sound')
+click('out_n_ne'); check(not Prestige.has('out_n_ne') and view.toast.text == 'Not connected', 'a bead further out waits for a neighbour')
+click('precision'); check(not Prestige.has('precision') and view.toast.text == 'Not connected', 'the next notable waits for the beads before it')
+click('in_ne'); check(Prestige.has('in_ne') and changes == 3 and Prestige.points() == 0, 'a step across towards Splash with the third point')
+click('splash'); check(not Prestige.has('splash') and view.toast.text == 'No points left', 'no points, no node')
+tip = view:tooltip_lines(Prestige.NODE.splash)
 check(tip[#tip].text == 'No points left', 'and its tooltip says so')
-click('archer_a1'); check(not Prestige.has('archer_a1') and played.click == 1 and changes == 3, 'handed back')
-click('archer'); check(Prestige.has('archer') and view.toast.text == 'Always kept', 'the free unit is kept')
+click('in_ne'); check(not Prestige.has('in_ne') and played.click == 1 and changes == 4, 'handed back')
+click('archer'); check(Prestige.has('archer') and view.toast.text == 'Always kept', 'the Archer is kept')
+tip = view:tooltip_lines(Prestige.NODE.archer)
+check(tip[#tip].text == 'Always kept', 'and says so')
+Prestige.run.points = 10
+click('focus_b1')
+check(Prestige.has('focus_b1') and played.node == 3, 'another bead, with the small sound')
+tip = view:tooltip_lines(Prestige.NODE.focus_b1)
+check(tip[2].text == 'Total: +10% damage' and tip[3].text == 'Click to refund', 'its tooltip says the total held: ' .. tip[2].text)
+click('in_ne'); click('splash'); click('spread_b1'); click('multishot'); click('out_e_se'); click('storm')
+check(Prestige.has('out_e_se') and Prestige.has('storm') and played.node == 6, 'across to Splash, out to Multi-Shot and round the outer web to Storm')
+check(view:node_effect(Prestige.NODE.out_e_se) == 'Total: +25% damage', 'five damage beads held: +25%')
+click('splash'); check(Prestige.has('splash') and view.toast.text == 'Other nodes hang from it', 'a node others hang from is kept')
 Prestige.run.points = 100
 for _, n in ipairs(Prestige.NODES) do point_at(n.id); frame(1) end
 check(view:click() and view.hovered ~= nil, 'a click on a node is taken')
@@ -202,9 +233,9 @@ check(not view:click(), 'a click off the tree is not')
 -- a fresh tree comes up again
 Prestige.new_run(2)
 view:reveal()
-check(view.toast == nil and view:node_alpha('archer_y') == 0, 'reveal starts over')
+check(view.toast == nil and view:node_alpha('curse') == 0, 'reveal starts over')
 frame(80)
-check(view:node_alpha('archer_y') == 1, 'and the far end comes up')
+check(view:node_alpha('curse') == 1, 'and the far end comes up')
 frame(60 * 4)
 check(view.toast == nil, 'toasts go')
 

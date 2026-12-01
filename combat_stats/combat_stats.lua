@@ -18,62 +18,30 @@ TROOP_DAMAGE = 11
 -- (10-15s) levels, so repositioning has to be near-instant.
 TROOP_MS = 100
 
--- ---------------------------------------------------------------- SC2 units
--- The Archer is a StarCraft II Marine and the swarmer a Zergling (Legacy of
--- the Void multiplayer, from Liquipedia's unit pages). Times and speeds are
--- the "Faster" game speed values, the speed the game is played at; the
--- "Normal" values in SC2_NORMAL are 1.4 times slower and are kept only to
--- check against. Distances are SC2 units. Every number below is derived
--- from this block.
+-- ------------------------------------------------------------- the swarmer
+-- The swarmer is a StarCraft II Zergling (Legacy of the Void multiplayer,
+-- from Liquipedia's unit page): it has the Zergling's hp, armour, damage,
+-- attack cooldown and reach on levels 1-3. Times are the "Faster" game
+-- speed values, the speed SC2 is played at; the "Normal" values in
+-- SC2_NORMAL are 1.4 times slower and are kept only to check against. The
+-- range is in SC2 distance units. Its speed is not SC2's: SWARMER_SPEED.
 SC2 = {
-  marine   = {hp = 45, armor = 0, damage = 6, cooldown = 0.61,  range = 5,   speed = 3.15},
   zergling = {hp = 35, armor = 0, damage = 5, cooldown = 0.497, range = 0.1, speed = 4.13},
 }
 SC2_FASTER_PER_NORMAL = 1.4
 SC2_NORMAL = {
-  marine   = {cooldown = 0.8608, speed = 2.25},
   zergling = {cooldown = 0.696,  speed = 2.9531},
 }
--- Game pixels per SC2 distance unit: chosen so the Marine moves at TROOP_MS.
-SC2_UNIT_PIXELS = TROOP_MS / SC2.marine.speed
--- The Marine's attack lands this long into its attack cycle (the cast); the
--- cooldown after it is the rest of SC2.marine.cooldown.
-SC2_MARINE_WINDUP = 0.05
--- how strongly a shot's tracer line shows when it is fired (0 to 1), and its width
-SHOT_TRACER_ALPHA = 0.25
-SHOT_TRACER_WIDTH = 1
+-- Game pixels per SC2 distance unit (about 31.7).
+SC2_UNIT_PIXELS = 100 / 3.15
 
 -- An SC2 distance in game pixels.
 function SC2_Pixels(units)
   return units * SC2_UNIT_PIXELS
 end
 
--- All movement is slowed by this share, Marine and Zergling alike, while
--- the distances (range, reach) stay at full scale.
-SC2_SPEED_SCALE = 0.5
--- The Zergling's speed is not SC2's (4.13, 1.31 times the Marine's): it
--- moves at this many times the Marine's speed.
-SC2_ZERGLING_SPEED_RATIO = 1
--- The Marine hits harder than SC2's: its damage times the first (6 ->
--- 13.5), at this many times SC2's shots a second (1: a full attack cycle of
--- 0.61 s). Together 2.25 times SC2's damage a second.
-SC2_MARINE_DAMAGE_MULT = 2.25
-SC2_MARINE_FIRE_RATE = 1
--- an SC2 movement speed in game pixels a second
-function SC2_Speed(units)
-  return units * SC2_UNIT_PIXELS * SC2_SPEED_SCALE
-end
-
--- Troop types with base stats of their own, in place of TROOP_HP,
--- TROOP_DAMAGE, TROOP_MS and the default defence of 25.
-TROOP_BASE_STATS = {
-  archer = {
-    hp = SC2.marine.hp,
-    dmg = SC2.marine.damage * SC2_MARINE_DAMAGE_MULT,
-    mvspd = SC2_Speed(SC2.marine.speed),
-    def = SC2.marine.armor,
-  },
-}
+-- The swarmer's speed in game pixels a second: half the troops' TROOP_MS.
+SWARMER_SPEED = 50
 -- Legacy constants (will be replaced)
 TROOP_BASE_COOLDOWN = 1.25
 TROOP_SWORDSMAN_BASE_COOLDOWN = 0.8
@@ -88,9 +56,8 @@ attack_cooldowns = {
 }
 
 troop_attack_cooldowns = {
-  -- The Marine: the cast (SC2_MARINE_WINDUP) and this cooldown add up to
-  -- SC2.marine.cooldown / SC2_MARINE_FIRE_RATE.
-  ['archer'] = SC2.marine.cooldown / SC2_MARINE_FIRE_RATE - SC2_MARINE_WINDUP,
+  -- Archer: with its 0.05 s cast, an arrow every 0.5 s.
+  ['archer'] = 0.45,
   -- Laser is a global-range piercing beam, so it's paced out with a 'slow'
   -- cooldown to make each shot a deliberate choice instead of spam.
   ['laser'] = attack_cooldowns['slow'],
@@ -160,8 +127,9 @@ cast_times = {
 }
 
 troop_cast_times = {
-  -- The Marine's shot lands this long after the attack starts.
-  ['archer'] = SC2_MARINE_WINDUP,
+  -- Archer cast time set explicitly to 0.05s (below 'short' 0.15s) so the
+  -- arrow leaves the unit almost instantly after target acquisition.
+  ['archer'] = 0.05,
   ['laser'] = cast_times['instant'],
   ['swordsman'] = cast_times['short'],
   ['sword'] = cast_times['short'],
@@ -232,8 +200,7 @@ TROOP_SWORD_WEAPON_RANGE = 63
 -- TROOP_SHOTGUN_RANGE * 1.3 before disappearing, so there's a small
 -- ribbon of "stray hit" range past the engage distance.
 TROOP_SHOTGUN_RANGE = 76
--- the Marine's range
-TROOP_ARCHER_RANGE = SC2_Pixels(SC2.marine.range)
+TROOP_ARCHER_RANGE = 95
 
 REGULAR_ENEMY_HP = 45
 REGULAR_ENEMY_DAMAGE = 15
@@ -249,9 +216,11 @@ MINIBOSS_MS = 50
 
 BOSS_HP = 1400
 
+-- Stompy (place 10): 1400 x 1.68 x 1.5 (PRESTIGE_BOSS_LEVEL_HP) = 3528 hp.
+-- The Dragon (place 20): 1400 x 1.25 (POST_BOSS_HP_MULT) x 3.6 x 1.5 = 9450.
 BOSS_HP_MULT_BY_TYPE = {
   ['stompy'] = 1.68,
-  ['dragon'] = 2.5,
+  ['dragon'] = 3.6,
 }
 BOSS_DAMAGE = 20
 BOSS_MS = 70
@@ -533,11 +502,16 @@ MAX_SPECIAL_ENEMY_GROUP_SIZE_BY_TIER = {
   [2.5] = 4,
 }
 
+-- By level, 1 to 20 (place 10 Stompy, place 20 the Dragon). Enemy hp is
+-- base x (1 + 0.2 x scale) x POST_BOSS_HP_MULT, damage +10% a step:
+--   1-3 x1, 4-6 x1.2, 7-9 x1.4 | 11-12 x1.75, 13-15 x2, 16-17 x2.25,
+--   18-19 x2.5. The boss slots keep the scale their boss had before (1 for
+-- Stompy, 3 for the Dragon): it only touches what the boss summons. Past 20
+-- (the debug arena) as it was.
 ENEMY_SCALE_BY_LEVEL = 
-{0, 0, 0, 1, 1, 1, 
- 2, 2, 2, 3, 3, 3, 
- 4, 4, 4, 5, 5, 5, 6, 
- 7, 7, 7, 8, 8, 8, 8}
+{0, 0, 0, 1, 1, 1, 2, 2, 2, 1,
+ 2, 2, 3, 3, 3, 4, 4, 5, 5, 3,
+ 7, 7, 8, 8, 8, 8}
 
 ENEMY_LEVEL_SCALING = function(level)
   local scale = ENEMY_SCALE_BY_LEVEL[level] or 0
@@ -549,8 +523,8 @@ end
 -- match the gentler T2 swarmer count scaling; T3 sits just above T2 instead
 -- of doubling again.
 function POST_BOSS_HP_MULT(level)
-  if level >= 12 then return 1.7 end -- after dragon (level 11)
-  if level >= 7 then return 1.4 end  -- after stompy (level 6)
+  if level >= 21 then return 1.7 end  -- past the campaign (the debug arena)
+  if level >= 11 then return 1.25 end -- after Stompy (level 10)
   return 1
 end
 
@@ -620,10 +594,10 @@ end
 
 
 
+-- Stompy (10) and the Dragon (20) at 0: their own fights, unscaled.
 BOSS_SCALE_BY_LEVEL = 
-{0, 0, 0, 0, 0, 0,
- 0, 0, 0, 0, 0, 1,
- 0, 0, 0, 0, 0, 0, 0, 2,
+{0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
  0, 0, 0, 0, 0, 0, 4}
 
 SCALED_BOSS_HP = function(level, base_hp)
@@ -650,8 +624,10 @@ end
 
 -- Distance-based cooldown buff: attack cooldown is multiplied by these when
 -- the party is within TIER_TO_DISTANCE of the nearest enemy, so closer is
--- faster (1.6x at point blank). Only troops with close_range_haste get it: a
--- prestige node on the Archer's branch (Helper.Unit:distance_multiplier_for).
+-- faster. Only troops with close_range_haste get it: a prestige node on the
+-- Archer's tree (Helper.Unit:distance_multiplier_for). The tree writes its
+-- own numbers over these (PRESTIGE_POINT_BLANK: 1.4, 1.2 and 1.1 times as
+-- fast).
 DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER = {
   [1] = 0.625,
   [2] = 0.77,
@@ -693,8 +669,7 @@ unit_classes = {
 unit_stat_multipliers = {
     ['swordsman'] = { hp = 1.5, dmg = 1.25, def = 1.25, mvspd = 1 },
     ['laser'] = { hp = 1, aspd = 1, dmg = 1, def = 1, mvspd = 1 },
-    -- The archer's stats are the Marine's (TROOP_BASE_STATS), unmultiplied.
-    ['archer'] = { hp = 1, dmg = 1, def = 1, mvspd = 1 },
+    ['archer'] = { hp = 1.25, dmg = 1.5, def = 1, mvspd = 1 },
     -- Sword: melee AoE cone. With cooldown bumped 50% above 'fast' (cycle
     -- ~1.80s) single-target DPS is ~7.9; the cone hitting 2+ enemies is the
     -- real upside, and the unit is tanky to justify the melee commit.
@@ -710,13 +685,13 @@ unit_stat_multipliers = {
 
 enemy_type_to_stats = {
     -- The Zergling: multipliers on the regular enemy's base that give
-    -- SC2.zergling's hp, damage and speed on levels 1-3 (where the level
-    -- scale is 0), and no armour. 35 hp is six Marine shots. Its
-    -- speed is the Marine's times SC2_ZERGLING_SPEED_RATIO.
+    -- SC2.zergling's hp and damage and SWARMER_SPEED on levels 1-3 (where
+    -- the level scale is 0), and no armour. 35 hp is three arrows (16.5
+    -- each, before the tree).
     ['swarmer'] = {
       hp = SC2.zergling.hp / REGULAR_ENEMY_HP,
       dmg = SC2.zergling.damage / REGULAR_ENEMY_DAMAGE,
-      mvspd = SC2_Speed(SC2.marine.speed * SC2_ZERGLING_SPEED_RATIO) / REGULAR_ENEMY_MS,
+      mvspd = SWARMER_SPEED / REGULAR_ENEMY_MS,
       base_def = SC2.zergling.armor,
     },
     ['hunter_swarmer'] = { dmg = 0.6, hp = 1.4, mvspd = 1.1 },
@@ -762,12 +737,20 @@ enemy_type_to_stats = {
     ['summoner'] = {},
     ['bomb'] = { hp = -0.25 },
     -- Dart: fast angular glass cannon. hp 0.24 => 33.6 HP at L1 (with
-    -- PRESTIGE_SPECIAL_HP) and no armour: three Marine shots. 52 px/s, a
-    -- little faster than the Marine.
+    -- PRESTIGE_SPECIAL_HP) and no armour: three arrows. 52 px/s, a little
+    -- faster than a swarmer and about half the Archer's speed.
     ['dart'] = { dmg = 1, hp = 0.24, mvspd = 2.6, base_def = 0 },
     -- Splitter and pulse walker: the special base (140 HP at L1), 20 px/s.
     ['splitter'] = { hp = 1 },
     ['pulse_walker'] = { hp = 1 },
+    -- The minibosses (the miniboss class: MINIBOSS_HP 400, MINIBOSS_DAMAGE
+    -- 20, MINIBOSS_MS 50, by the level's scale). The Great Mortar on level
+    -- 5: 400 x 1.2 x 4.9 = 2352 hp, 14 px/s as the mortar, 22 a shell. The
+    -- Great Pulse Walker on level 15: 400 x 2 x 7 = 5600 hp, 22.5 px/s, 39 a
+    -- pulse (the walker: 26 x 0.9). (Both 30% less than they were made
+    -- with: 7 and 10.)
+    ['great_mortar'] = { hp = 4.9, mvspd = 0.28 },
+    ['great_pulse_walker'] = { hp = 7, mvspd = 0.45, dmg = 1.5 },
     ['firewall_caster'] = {  },
 }
 
@@ -892,16 +875,14 @@ _set_unit_base_stats = function(unit)
         unit.base_dmg = 5
         unit.base_mvspd = REGULAR_ENEMY_MS
     elseif unit.is_troop then
-        local own = TROOP_BASE_STATS[unit.character] or {}
-        unit.base_hp = own.hp or TROOP_HP
+        unit.base_hp = TROOP_HP
         unit.baseline_hp = unit.base_hp
 
-        -- the prestige tree's first node multiplies every troop's damage, and
-        -- a unit's damage nodes its own troops'
-        local gate_mult = (Prestige and Prestige.damage_mult and Prestige.damage_mult()) or 1
-        local unit_mult = (Prestige and Prestige.unit_damage_mult and Prestige.unit_damage_mult(unit.character)) or 1
-        unit.base_dmg = (own.dmg or TROOP_DAMAGE) * gate_mult * unit_mult
-        unit.base_mvspd = own.mvspd or TROOP_MS
+        -- the prestige tree's filler beads (Prestige.troop_rules puts their
+        -- sums on the troop before its stats are first worked out); the
+        -- rest of the tree comes as set pieces and hit rules
+        unit.base_dmg = TROOP_DAMAGE * (1 + (unit.filler_damage or 0))
+        unit.base_mvspd = TROOP_MS * (1 + (unit.filler_move or 0))
     elseif unit.class == 'regular_enemy' then
         unit.base_hp = SCALED_ENEMY_HP(level, REGULAR_ENEMY_HP)
         unit.base_dmg = SCALED_ENEMY_DAMAGE(level, REGULAR_ENEMY_DAMAGE)

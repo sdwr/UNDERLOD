@@ -26,6 +26,9 @@ function Troop:init(args)
   -- Point blank (a prestige node): this troop attacks faster the closer the
   -- party is to an enemy.
   self.close_range_haste = (Prestige ~= nil and Prestige.unit_has_perk(self.character, 'haste')) or false
+  -- Focus, Giant slayer and Curse (prestige nodes): what this troop's hits
+  -- do to enemies (Prestige.party_hit)
+  if Prestige ~= nil then Prestige.troop_rules(self) end
 
   self.hfx:add('move_scale_x', 1, 80, 20)
   self.hfx:add('move_scale_y', 1, 80, 20)
@@ -624,7 +627,7 @@ function Troop:on_collision_enter(other, contact)
       duration = KNOCKBACK_DURATION_BOSS
       push_force = LAUNCH_PUSH_FORCE_BOSS
       dmg = BOSS_PUSH_DAMAGE
-    elseif other.class == 'special_enemy' then
+    elseif other.class == 'special_enemy' or other.class == 'miniboss' then
       duration = KNOCKBACK_DURATION_SPECIAL_ENEMY
       push_force = LAUNCH_PUSH_FORCE_SPECIAL_ENEMY
       dmg = SPECIAL_PUSH_DAMAGE

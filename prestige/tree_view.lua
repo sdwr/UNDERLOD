@@ -187,14 +187,13 @@ function TreeView:reveal()
   self.toast = nil
   self.start_at = self.time
   for _, node in ipairs(Prestige.NODES) do
-    if Prestige.has(node.id) or node.id == Prestige.GATE_NODE then
+    if Prestige.has(node.id) then
       self.appear[node.id] = {at = self.time, fade = NODE_FADE}
     else
       local d = math.sqrt(node.x*node.x + node.y*node.y)
       self.appear[node.id] = {at = self.time + 0.1 + d/RIPPLE.reach*SPREAD, fade = NODE_FADE, glow = true}
     end
   end
-  self.regions_at = self.time + 0.3
 end
 
 -- The most the tree is scaled up, so a small tree in a big pane does not
@@ -317,69 +316,55 @@ function TreeView:click_node(node)
   local why = Prestige.blocked_reason(id)
   if why == 'points' then self:say('No points left')
   elseif why == 'party_full' then self:say('The party is full: ' .. PRESTIGE_MAX_PARTY .. ' units')
-  elseif why == 'gated' then self:say(Prestige.NODE[Prestige.GATE_NODE].name .. ' comes first')
   else self:say('Not connected') end
 end
 
 -- ---------------------------------------------------------------- what a node says
+-- A node's colour: its branch's (Prestige.BRANCHES); the Archer in the
+-- middle its own.
 function TreeView:node_color(node)
   local c
-  if node.kind == 'gate' then
-    c = INK.start
-  elseif node.kind == 'item' then
-    local set_def = ITEM_SETS[node.set]
-    local ramp = set_def and set_def.color and _G[set_def.color]
+  if node.kind == 'unit' then
+    c = character_colors and character_colors[node.unit]
+  elseif node.filler then
+    local ramp = _G[Prestige.FILLER_COLOR[node.filler]]
     c = ramp and ramp[0]
   else
-    c = character_colors and character_colors[node.unit]
+    local branch = Prestige.BRANCHES[node.branch]
+    local ramp = branch and _G[branch.color]
+    c = ramp and ramp[0]
   end
-  return readable(c or fg[0])
+  return readable(c or (fg and fg[0]) or INK.text)
 end
 
+-- Every node says its own name and what it does (Prestige.tree_nodes).
 function TreeView:node_title(node)
-  if node.kind == 'gate' then return node.name end
-  local unit = Prestige.unit_def(node.unit)
-  if node.kind == 'unit' then return unit.name end
-  if node.kind == 'boost' then return unit.name .. ' damage' end
-  if node.kind == 'perk' then return node.name end
-  local set_def = ITEM_SETS[node.set]
-  return set_def and set_def.name or node.set
+  return node.name or node.id
 end
 
 function TreeView:node_effect(node)
-  if node.kind == 'gate' then
-    return node.text
-  elseif node.kind == 'unit' then
-    local name = Prestige.unit_def(node.unit).name
-    local troops = Prestige.unit_troops(node.unit)
-    if troops == 1 then return 'Adds a ' .. name .. ' to your party' end
-    return 'Adds ' .. troops .. ' ' .. name .. 's to your party'
-  elseif node.kind == 'boost' then
-    return '+' .. math.floor(node.amount * 100 + 0.5) .. '% damage for the ' .. Prestige.unit_def(node.unit).name
-  elseif node.kind == 'perk' then
-    return node.text
+  local text = node.text or ''
+  -- a filler bead says what the beads of its kind held come to, once any is
+  if node.filler and Prestige.run then
+    local total = Prestige.filler_total(node.filler)
+    if total > 0 then text = 'Total: +' .. math.floor(total*100 + 0.5) .. '% ' .. PRESTIGE_FILLER_WORDS[node.filler] end
   end
-  local set_def = ITEM_SETS[node.set]
-  local text = set_def and set_def.descriptions and (set_def.descriptions[node.piece or 1] or set_def.descriptions[1])
-  return text or 'A set piece'
+  return text
 end
 
 local function points_word(n) return n == 1 and ' point' or ' points' end
 
 -- the tooltip's lines: {text, font kind, size, colour, mark = true for the point mark, rule = true for a line above}
+-- Kept to three: the node's name, what it does, and what a click would do.
+-- (Its branch is its colour; its price is only said when it is not the
+-- point every node costs.)
 function TreeView:tooltip_lines(node)
-  local unit = Prestige.unit_def(node.unit)
   local lines = {{text = self:node_title(node), kind = 'head', size = 19, color = self:node_color(node)}}
-  if node.kind == 'item' then
-    table.insert(lines, {text = unit.name .. ' set piece', kind = 'text', size = 13, color = INK.dim})
-  elseif node.kind == 'perk' then
-    table.insert(lines, {text = unit.name, kind = 'text', size = 13, color = INK.dim})
-  end
   table.insert(lines, {text = self:node_effect(node), kind = 'bold', size = 15, color = INK.text, wrap = true, gap = 4})
 
   if Prestige.has(node.id) then
     if Prestige.can_refund(node.id) then
-      table.insert(lines, {text = 'Click to hand back for ' .. node.cost .. points_word(node.cost), kind = 'text', size = 13, color = INK.hot, rule = true})
+      table.insert(lines, {text = 'Click to refund', kind = 'text', size = 13, color = INK.hot, rule = true})
     else
       table.insert(lines, {text = Prestige.kept(node.id) and 'Always kept' or 'Other nodes hang from it', kind = 'text', size = 13, color = INK.dim, rule = true})
     end
@@ -387,12 +372,13 @@ function TreeView:tooltip_lines(node)
   end
 
   local why = Prestige.blocked_reason(node.id)
-  table.insert(lines, {text = node.cost .. points_word(node.cost), kind = 'bold', size = 15, color = why == 'points' and INK.bad or INK.text, mark = true, gap = 2})
+  if node.cost ~= PRESTIGE_NODE_PRICE then
+    table.insert(lines, {text = node.cost .. points_word(node.cost), kind = 'bold', size = 15, color = why == 'points' and INK.bad or INK.text, mark = true, gap = 2})
+  end
   local foot, good
   if not why then foot, good = 'Click to buy', true
   elseif why == 'points' then foot = 'No points left'
   elseif why == 'party_full' then foot = 'The party is full: ' .. PRESTIGE_MAX_PARTY .. ' units'
-  elseif why == 'gated' then foot = Prestige.NODE[Prestige.GATE_NODE].name .. ' comes first'
   else foot = 'Not connected' end
   table.insert(lines, {text = foot, kind = 'text', size = 13, color = good and INK.hot or INK.dim, rule = true})
   return lines
@@ -549,7 +535,7 @@ function TreeView:draw_start()
     local a2 = a1 + 2/r
     graphics.line(math.cos(a1)*r, math.sin(a1)*r, math.cos(a2)*r, math.sin(a2)*r, halo, 1.5)
   end
-  -- the light behind the first node, which sits here
+  -- the light behind the Archer, which sits here
   graphics.gradient_circle(0, 0, 33, ink(INK.start_glow, 0.4*up), ink(INK.start_glow, 0))
 end
 
@@ -573,27 +559,7 @@ function TreeView:draw()
   graphics.pop()
 
   -- lettering is set at its real size, not scaled up from a small one
-  -- each quarter's name
-  local shown = math.max(0, math.min(1, (self.time - self.regions_at) / 1.6))
-  -- (with one unit there are no quarters to name)
-  if shown > 0 and #Prestige.UNITS > 1 then
-    local f = font('head', 15*L.s)
-    local spacing = 6*L.s
-    for _, unit in ipairs(Prestige.UNITS) do
-      local c = readable(character_colors and character_colors[unit.key] or fg[0])
-      local name = unit.name:upper()
-      local width = 0
-      for i = 1, #name do width = width + f:get_text_width(name:sub(i, i)) + spacing end
-      local x = L.ox + unit.qx*575*L.s - (unit.qx > 0 and width or 0)
-      local y = L.oy + (unit.qy < 0 and -332 or 330)*L.s
-      for i = 1, #name do
-        local ch = name:sub(i, i)
-        write(ch, f, x, y, ink(c, 0.3*shown))
-        x = x + f:get_text_width(ch) + spacing
-      end
-    end
-  end
-
+  -- (a branch is told by its colour; its name is in each node's tooltip)
   -- what the next steps cost: always above the node
   local pf = font('bold', 9.5*L.s)
   for _, node in ipairs(Prestige.NODES) do

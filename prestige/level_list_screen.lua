@@ -1,10 +1,12 @@
 -- The level list: the screen the game starts on, and where every run ends.
--- On the left a grid of tiles, a row of five a track (PRESTIGE_LEVEL_ROWS),
--- each level shown by its place, 1 to 10: its boss or its waves under the
--- number, and whether it is locked, open or cleared by how it looks; lines
--- between the tiles show which level opens which. Under the grid the
--- selected level's details, its points and the Start level button; on the
--- right its tree (TreeView, tree_view.lua).
+-- On the left a grid of tiles, four rows of five (PRESTIGE_LEVEL_ROWS),
+-- each level shown by its number, 1 to 20: under the number its boss, what
+-- it brings that is new (an introduction level, with a violet mark), or its
+-- waves (a level that combines), and whether it is locked, open or cleared
+-- by how it looks; lines between the tiles follow the chain that opens them,
+-- along each row and from the end of a row to the start of the next. Under
+-- the grid the selected level's details, its points and the Start level
+-- button; on the right its tree (TreeView, tree_view.lua).
 --
 -- Selecting an open level gives it a fresh tree (the free Archer) and the
 -- level's points (Prestige.level_points); nodes are bought and handed back
@@ -143,9 +145,11 @@ end
 
 -- ---------------------------------------------------------------- layout
 -- Where everything is, in window pixels. `u` is one CSS pixel of the web
--- page the tree was ported from. The grid's tiles are as wide as its share
--- of the page allows and at most square; the tree is scaled to fit the rest
--- of the panel (TreeView:set_rect, up to TREE_VIEW_MAX_SCALE) and centred.
+-- page the tree was ported from. The details box under the grid gets the
+-- height its lines need; the grid's tiles are as wide as its share of the
+-- page allows and as tall as the rest of the height allows (at most 0.92 of
+-- their width); the tree is scaled to fit the rest of the panel
+-- (TreeView:set_rect, up to TREE_VIEW_MAX_SCALE) and centred.
 function LevelListScreen:layout()
   local W, H = gw*sx, gh*sy
   local u = math.max(0.75, math.floor(H/1080*4 + 0.5)/4)
@@ -156,13 +160,26 @@ function LevelListScreen:layout()
   local top = L.head_y + L.head_h + 8*u
   local bottom = L.by + L.bh - 12*u
   local inner = L.bw - 28*u
-  -- the grid: a row of tiles a track (PRESTIGE_LEVEL_ROWS), the gaps wide
+  -- the grid: four rows of five tiles (PRESTIGE_LEVEL_ROWS), the gaps wide
   -- enough to show the links between them
   local cols, rows = #PRESTIGE_LEVEL_ROWS[1], #PRESTIGE_LEVEL_ROWS
   L.gap, L.row_gap = 14*u, 22*u
   L.grid_x, L.grid_y, L.grid_w = L.bx + 14*u, top, math.floor(inner*GRID_SHARE)
+  -- the details box's lines, from its top: the title, the roster, the
+  -- points, Start level, the toast and three lines of notes
+  local tf = font('text', 13*u)
+  local d_title = 14*u
+  local d_roster = d_title + font('head', 22*u).h + 6*u
+  local d_points = d_roster + tf.h + 16*u
+  local f = font('bold', 16*u)
+  local d_start = d_points + font('bold', 20*u).h + 14*u
+  local start_h = f.h + 20*u
+  local d_toast = d_start + start_h + 14*u
+  local d_info = d_toast + tf.h + 14*u + 16*u
+  L.details_h = d_info + 3*(tf.h + 6*u) + 10*u
+  local grid_h = bottom - top - 16*u - L.details_h
   L.tile_w = (L.grid_w - (cols - 1)*L.gap) / cols
-  L.tile_h = L.tile_w * 0.92
+  L.tile_h = math.min(L.tile_w * 0.92, (grid_h - (rows - 1)*L.row_gap) / rows)
   L.tiles = {}
   local place = 0
   for r, row in ipairs(PRESTIGE_LEVEL_ROWS) do
@@ -177,18 +194,17 @@ function LevelListScreen:layout()
   L.px, L.pw = L.grid_x, L.grid_w
   L.py = L.grid_bottom + 16*u
   L.ph = bottom - L.py
-  L.title_y = L.py + 14*u
-  L.roster_y = L.title_y + font('head', 22*u).h + 6*u
-  L.points_y = L.roster_y + font('text', 13*u).h + 16*u
+  L.title_y = L.py + d_title
+  L.roster_y = L.py + d_roster
+  L.points_y = L.py + d_points
   -- Start level, under the points
-  local f = font('bold', 16*u)
   L.start_label = 'Start level'
-  L.start_w, L.start_h = f:get_text_width(L.start_label) + 48*u, f.h + 20*u
+  L.start_w, L.start_h = f:get_text_width(L.start_label) + 48*u, start_h
   L.start_x = L.px + 14*u
-  L.start_y = L.points_y + font('bold', 20*u).h + 14*u
-  L.toast_y = L.start_y + L.start_h + 14*u
-  -- what the level asks and what it opens, under the toast
-  L.info_y = L.toast_y + font('text', 13*u).h + 14*u + 16*u
+  L.start_y = L.py + d_start
+  L.toast_y = L.py + d_toast
+  -- what the level brings, what it asks and what it opens, under the toast
+  L.info_y = L.py + d_info
   -- the tree, beside it all, scaled to fit (up to TREE_VIEW_MAX_SCALE) and
   -- centred
   L.tree_x = L.grid_x + L.grid_w + 14*u
@@ -316,10 +332,12 @@ local function check_mark(x, y, r, color, u)
   graphics.polyline(color, math.max(1.5, 2.6*u), {x - r, y, x - r*0.3, y + r*0.7, x + r, y - r*0.7})
 end
 
--- One level's tile: its number large, its boss or its waves under it. Locked
--- is dim with a padlock, open has a bright edge, cleared is filled green
--- with a tick; a boss level's edge is ember. The selected tile is lit and
--- has a thick white edge.
+-- One level's tile: its number large, and under it its boss, 'New: ' and
+-- what it brings (an introduction level, which also has a violet mark at
+-- its top), or its waves (a level that combines). Locked is dim with a
+-- padlock, open has a bright edge, cleared is filled green with a tick; a
+-- boss level's edge is ember. The selected tile is lit and has a thick white
+-- edge.
 function LevelListScreen:draw_tile(L, tile, up)
   local u = L.u
   local level = tile.level
@@ -347,16 +365,52 @@ function LevelListScreen:draw_tile(L, tile, up)
   local number_color = locked and INK.dimmer or (cleared and INK.good or INK.hot)
   write(tostring(tile.place), nf, cx, cy - nf.h*0.62, ink(number_color, a), 'center')
 
-  -- its boss, or its waves
-  local sf = font('bold', math.max(10, math.min(14*u, h*0.11)))
-  local what = boss or (Prestige.level_waves(level) .. ' waves')
-  write(what, sf, cx, cy + nf.h*0.45, ink(boss and INK.ember or INK.dim, a), 'center')
+  -- its boss, what it brings, or its waves; shrunk to fit the tile
+  local new = Prestige.level_new(level)
+  local what, what_color = Prestige.level_waves(level) .. ' waves', INK.dim
+  if boss then what, what_color = boss, INK.ember
+  elseif #new > 0 then
+    what, what_color = 'New: ' .. table.concat(new, ' & '), INK.price
+    graphics.rectangle(cx, y + 7*u, w*0.36, math.max(2, 3*u), 1.5*u, 1.5*u, ink(INK.point, a))
+  end
+  local size = math.max(10, math.min(14*u, h*0.11))
+  local sf = font('bold', size)
+  while size > 8 and sf:get_text_width(what) > w - 12*u do
+    size = size - 1
+    sf = font('bold', size)
+  end
+  write(what, sf, cx, cy + nf.h*0.45, ink(what_color, a), 'center')
+
+  -- a miniboss level: a red diamond in the bottom left corner
+  if Prestige.level_miniboss(level) then
+    local d = math.max(4, math.min(7*u, h*0.06))
+    local dx, dy = x + d + 9*u, y + h - d - 9*u
+    graphics.polygon({dx, dy - d, dx + d, dy, dx, dy + d, dx - d, dy}, ink(INK.bad, a))
+  end
 
   -- the state's mark, in the top right corner
   local r = math.max(5, math.min(9*u, h*0.07))
   local mx, my = x + w - r - 9*u, y + r + 9*u
   if locked then lock_mark(mx, my, r, ink(INK.dimmer, up), u)
   elseif cleared then check_mark(mx, my, r, ink(INK.good, up), u) end
+end
+
+-- What a level's waves ask, in one line: the cores of each wave, and on a
+-- miniboss level the kill that ends its miniboss wave.
+function Level_Waves_Line(level)
+  local waves = Prestige.level_waves(level)
+  local quotas, kill = {}, nil
+  for w = 1, waves do
+    local m = Prestige.miniboss(level, w)
+    if m then kill = m.name else quotas[#quotas + 1] = tostring(Prestige.wave_quota(level, w)) end
+  end
+  local list = #quotas > 1 and (table.concat(quotas, ', ', 1, #quotas - 1) .. ' and ' .. quotas[#quotas]) or quotas[1]
+  if kill and list then
+    return waves .. ' waves: collect ' .. list .. ' cores, then kill the ' .. kill .. '.'
+  elseif kill then
+    return waves .. ' waves: kill the ' .. kill .. '.'
+  end
+  return waves .. ' waves: collect ' .. list .. ' cores.'
 end
 
 -- the selected level's details: its number, what it is and sends, its
@@ -408,22 +462,25 @@ function LevelListScreen:draw_panel(L, up)
   write(L.start_label, sf, bx + bw/2, by + (bh - sf.h)/2, ink(INK.button_text, up), 'center')
   write('or press Enter', tf, bx + bw + 14*u, by + (bh - tf.h)/2, ink(INK.dimmer, up))
 
-  -- what it asks, and what clearing it opens
+  -- what it brings, what it asks, and what clearing it opens
   local lines = {}
-  local waves = Prestige.level_waves(level)
+  local new = Prestige.level_new(level)
+  if #new > 0 then
+    local list = #new > 1 and (table.concat(new, ', ', 1, #new - 1) .. ' and ' .. new[#new]) or new[1]
+    table.insert(lines, 'New here: ' .. list .. '.')
+  elseif not boss then
+    table.insert(lines, 'Combines enemies from the levels before it.')
+  end
   if boss then
     table.insert(lines, 'One wave: the boss fight.')
   else
-    local quotas = {}
-    for w = 1, waves do quotas[w] = tostring(Prestige.wave_quota(level, w)) end
-    local list = #quotas > 1 and (table.concat(quotas, ', ', 1, #quotas - 1) .. ' and ' .. quotas[#quotas]) or quotas[1]
-    table.insert(lines, waves .. ' waves: collect ' .. list .. ' cores.')
+    table.insert(lines, Level_Waves_Line(level))
   end
   local opened = {}
   for _, other in ipairs(Prestige.levels_opened_by(level)) do table.insert(opened, tostring(Prestige.level_number(other))) end
   if #opened == 1 then table.insert(lines, 'Clearing it opens level ' .. opened[1] .. '.')
   elseif #opened > 1 then table.insert(lines, 'Clearing it opens levels ' .. table.concat(opened, ', ', 1, #opened - 1) .. ' and ' .. opened[#opened] .. '.')
-  else table.insert(lines, 'The last level of its track.') end
+  else table.insert(lines, 'The last level.') end
   local y = L.info_y
   for _, text in ipairs(lines) do
     if y + tf.h <= L.py + L.ph - 10*u then write(text, tf, x, y, ink(INK.text, 0.8*up)) end
@@ -438,7 +495,9 @@ function LevelListScreen:draw_toast(L)
 end
 
 -- The links between tiles: from each level to the one it opens, lit once
--- that one is open.
+-- that one is open. Along a row a straight line between the tiles; from the
+-- end of a row to the start of the next, down into the gap under the row,
+-- across it and down into the next tile.
 function LevelListScreen:draw_links(L, up)
   local u = L.u
   local by_level = {}
@@ -453,8 +512,9 @@ function LevelListScreen:draw_links(L, up)
         local y = tile.y + tile.h/2
         graphics.line(from.x + from.w, y, tile.x, y, color, width)
       else
-        local cx = tile.x + tile.w/2
-        graphics.line(cx, from.y + from.h, cx, tile.y, color, width)
+        local x1, x2 = from.x + from.w/2, tile.x + tile.w/2
+        local mid = (from.y + from.h + tile.y)/2
+        graphics.polyline(color, width, {x1, from.y + from.h, x1, mid, x2, mid, x2, tile.y})
       end
     end
   end

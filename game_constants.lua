@@ -7,7 +7,7 @@ DEBUG_STEERING_ENEMY_TYPE = 'swarmer'
 DEBUG_DISTANCE_MULTI = false
 
 IS_DEMO = false
-DEMO_END_LEVEL = 11
+DEMO_END_LEVEL = 20
 
 -- Fields copied into run.txt on save and back into state on load. level_list
 -- is intentionally NOT here - it's fully reconstructible from `level` via
@@ -62,12 +62,13 @@ REROLL_COST = function (times_rerolled)
 end
 
 
--- Game currently ends at L11 (dragon, 2nd boss). NG+ unlocks on completion.
--- Most data tables (ROUND_POWER_BY_LEVEL, etc.) still
--- hold entries up to 25 - those past NUMBER_OF_ROUNDS are simply unreachable.
-NUMBER_OF_ROUNDS = 11
+-- The campaign is twenty levels: Stompy on 10, the Dragon on 20
+-- (BOSS_BY_LEVEL in spawns/levelmanager.lua). Most data tables
+-- (ROUND_POWER_BY_LEVEL, etc.) hold entries up to 25 - those past
+-- NUMBER_OF_ROUNDS are simply unreachable.
+NUMBER_OF_ROUNDS = 20
 BOSS_ROUND_POWER = 1000
-BOSS_ROUNDS = {6, 11, 16, 21, 25}
+BOSS_ROUNDS = {10, 20}
 LEVELS_TO_HEAL_ON_CLEAR = BOSS_ROUNDS
 
 MAX_UNITS = 1
@@ -549,7 +550,7 @@ SPAWN_DIRECTOR_TANK_SWARM_GATE = 0.5
 -- Opening grace: for this many seconds after spawning starts, only the basic
 -- swarmer slot may fire — specials (incl. tanks) and small archers hold back
 -- so every level opens as pure chaff before the pressure pieces arrive.
-SPAWN_DIRECTOR_OPENING_GRACE = 2
+SPAWN_DIRECTOR_OPENING_GRACE = 0.5
 -- Swarmer group mix: weighted roll, clamped to ceiling headroom. No singles
 -- (they waste a director cycle on one body); the common case is a 4-6 group
 -- that SCATTERS (each member at its own random offscreen point, fanning in from

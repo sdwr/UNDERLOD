@@ -50,12 +50,16 @@ function Mortar_Spell:fire()
   if not target or target.dead then return end
   cannoneer1:play{pitch = random:float(0.95, 1.05), volume = 0.9}
 
-  -- Arcing 3D shell only when a shell_style is asked for (Stompy's rocks);
-  -- every other mortar user keeps the flat ground Stomp.
+  -- Arcing 3D shell only when a shell_style is asked for (Stompy's rocks,
+  -- the mortar enemy's rounds); every other mortar user keeps the flat
+  -- ground Stomp.
   if self.shell_style then
     local target_x = target.x + random:float(-self.target_offset, self.target_offset)
     local target_y = target.y + random:float(-self.target_offset, self.target_offset)
+    -- the muzzle: on the side the body faces, or (aim_muzzle) the side
+    -- facing this shell's landing spot
     local facing = self.unit.r or 0
+    if self.aim_muzzle then facing = math.atan2(target_y - self.unit.y, target_x - self.unit.x) end
     MortarShell{
       group = main.current.main,
       unit = self.unit,
@@ -63,6 +67,7 @@ function Mortar_Spell:fire()
       x = target_x,
       y = target_y,
       shell_style = self.shell_style,
+      shell_color = self.shell_color,
       source_x = self.unit.x + 12 * math.cos(facing),
       source_y = self.unit.y + 12 * math.sin(facing),
       rs = self.rs,

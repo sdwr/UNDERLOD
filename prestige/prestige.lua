@@ -15,27 +15,50 @@
 Prestige = {}
 
 -- ---------------------------------------------------------------- tuning
--- The level grid: two tracks of five, each a row of authored levels. The
--- player knows a level by its place, 1 to 10, row by row (Prestige.level_number);
--- each track ends with a boss (authored 6, Stompy, and 11, the Dragon:
--- Is_Boss_Level). Authored level 5 is not played.
-PRESTIGE_LEVEL_ROWS = {{1, 2, 3, 4, 6}, {7, 8, 9, 10, 11}}
--- every authored level played, by place
+-- The level grid: twenty levels in four rows of five. A level's place is
+-- its number (Prestige.level_number), the key of its LEVEL_SPAWN_POOLS entry
+-- and what sets its enemies' hp (ENEMY_SCALE_BY_LEVEL). Rows 1 and 3
+-- introduce enemies (LEVEL_INTRODUCES), rows 2 and 4 combine them and end
+-- with a boss (10 Stompy, 20 the Dragon: Is_Boss_Level).
+PRESTIGE_LEVEL_ROWS = {{1, 2, 3, 4, 5}, {6, 7, 8, 9, 10}, {11, 12, 13, 14, 15}, {16, 17, 18, 19, 20}}
+-- every level played, by place
 PRESTIGE_LEVELS = {}
 for _, row in ipairs(PRESTIGE_LEVEL_ROWS) do
   for _, level in ipairs(row) do table.insert(PRESTIGE_LEVELS, level) end
 end
--- Which place must be cleared to open a place: place 1 is open from the
--- start, and clearing it opens both tracks.
-PRESTIGE_LEVEL_UNLOCK = {[2] = 1, [3] = 2, [4] = 3, [5] = 4, [6] = 1, [7] = 6, [8] = 7, [9] = 8, [10] = 9}
+-- Which place must be cleared to open a place: one chain, each level opening
+-- the next; place 1 is open from the start.
+PRESTIGE_LEVEL_UNLOCK = {}
+for place = 2, #PRESTIGE_LEVELS do PRESTIGE_LEVEL_UNLOCK[place] = place - 1 end
+-- The layout cleared levels are saved under. A save from the ten-level
+-- layout (no number) keeps only its levels 1-3, which are the same levels
+-- in the same places (PRESTIGE_OLD_SAVE_KEEP); the rest are dropped, as is
+-- its saved run.
+PRESTIGE_SAVE_LAYOUT = 2
+PRESTIGE_OLD_SAVE_KEEP = {1, 2, 3}
 -- Waves in a level. A boss level is one wave.
 PRESTIGE_LEVEL_WAVES = 3
+-- Miniboss waves, by level: on that wave a miniboss comes, and the wave is
+-- won by killing it, not by collecting cores (no quota, no cores drop). type
+-- is an enemy_to_class type of the miniboss class (enemies/miniboss/); name
+-- is what the HUD and the level list call it. escort replaces the level's
+-- spawning for that wave: director setpoints, each the number alive, as
+-- written (not grown by the wave's scale, no floor), refilled as they die;
+-- no packs, no other slots, no one-shot specials. escort = {} is the
+-- miniboss alone; with no escort, PRESTIGE_MINIBOSS_ESCORT.
+PRESTIGE_MINIBOSS_ESCORT = {swarmer = 3}
+PRESTIGE_MINIBOSS_WAVES = {
+  [5] = {wave = 3, type = 'great_mortar', name = 'Great Mortar'},
+  [15] = {wave = 3, type = 'great_pulse_walker', name = 'Great Pulse Walker'},
+}
 -- levels with a number of waves of their own, e.g. {[4] = 5}
 PRESTIGE_LEVEL_WAVES_BY_LEVEL = {}
--- Points a run starts with, all spent on the tree before the level: base in
--- the grid's first column, per_level more for each column further right
--- (both tracks alike).
-PRESTIGE_LEVEL_POINTS = {base = 2, per_level = 1}
+-- Points a run starts with, all spent on the tree before the level, by
+-- place: half as many again as before the tree had beads between its
+-- notables (floor(1.5 x) of 2, 2, 3, 3 ... 10, 10, 11), a boss the same as
+-- the level before it (Stompy) or one more (the Dragon). The tree has 47
+-- nodes to buy, so even level 20 leaves most of them.
+PRESTIGE_LEVEL_POINTS = {3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 9, 10, 10, 12, 12, 13, 13, 15, 15, 16}
 -- What every node costs, in points. The Archer is free.
 PRESTIGE_NODE_PRICE = 1
 -- Enemy hp, times what the authored curve (SCALED_ENEMY_HP) gives: this on a
@@ -75,8 +98,8 @@ PRESTIGE_WAVE_GROWTH = 1.15
 -- PRESTIGE_SWARM_MIN.
 -- New ones come in clumps (SWARMER_GROUP_MIX) whenever there is room, this
 -- many seconds apart at the fastest.
--- 0.33: 5 Zerglings on level 1's first wave (setpoint 15) against three
--- Marines, then 6, then 7.
+-- 0.33: 5 swarmers on level 1's first wave (setpoint 15) against three
+-- Archers, then 6, then 7.
 PRESTIGE_SWARM_ALIVE = {base = 0.33}
 PRESTIGE_SWARM_MIN = 3
 PRESTIGE_SWARM_SPAWN_GAP = 0.5
@@ -87,37 +110,41 @@ PRESTIGE_MAX_ALIVE = 70
 -- Special enemies (tanks, the small archer, the pulsar and the rest) have
 -- this share of the hp they would otherwise have.
 PRESTIGE_SPECIAL_HP = 0.5
--- The tree's first node, in its middle: every troop's damage times this.
--- Nothing else in the tree can be bought until it is held, and it is never
--- handed back.
-PRESTIGE_GATE_DAMAGE = 1.2
 -- The end-of-wave blast: its ring takes this long to cross the screen, and
 -- the next wave's enemies come this long after it.
 PRESTIGE_BLAST_SECONDS = 0.6
-PRESTIGE_WAVE_START_DELAY = 1.5
+PRESTIGE_WAVE_START_DELAY = 0.4
 -- How long a cleared level stays on screen before the level list opens.
 PRESTIGE_WAVE_END_DELAY = 1.5
 PRESTIGE_MAX_PARTY = 3
 
--- What the tree's nodes give. The shop's numbers were small steps spread
--- over six item slots a unit; here a node is one purchase. The steps are
--- kept small: a node is about a fifth more of something, and a level's few
--- points add up to a build. These replace the set bonuses in items/items_v2.lua when the
+-- What the tree's nodes give. Every node costs a point and is worth about a
+-- fifth more of something in the situation it is for, so that level 1's
+-- three points are a real choice and no node is a must-buy. The arithmetic
+-- below is for the three Archer troops: an arrow of 16.5 every 0.5 s each
+-- (99 dps); a level-1 swarmer has 35 hp and no armour (three arrows); a
+-- tank 56 hp and armour 25, so an arrow does 13.2 to it (five arrows); a
+-- laser or a mortar 196 (fifteen arrows); minibosses about 1000 to 3500,
+-- bosses 3528 and 9450.
+--
+-- Set pieces: these replace the set bonuses in items/items_v2.lua when the
 -- game loads (Prestige.install_tuning). An amount is what that piece adds
 -- on its own; pieces add up.
 PRESTIGE_SET_PIECES = {
-  -- 1.2, 1.4 and 1.6 times the damage with one, two and three
+  -- Power (not on the tree: its damage beads are fillers now,
+  -- PRESTIGE_FILLER; kept so the set reads right if a node uses it again)
   damage = {stat = 'dmg', amounts = {0.2, 0.2, 0.2}, percent = true, text = '+%d%% damage'},
-  -- 1.15, 1.3 and 1.45 times the attacks
-  aspd = {stat = 'aspd', amounts = {0.15, 0.15, 0.15}, percent = true, text = '+%d%% attack speed'},
-  -- a crit is double damage: 1.2, 1.5 and 2 times the damage
+  -- Precision: a crit is double damage, so 20% is 1.2 times the damage on
+  -- average, against anything. A swarmer dies to two arrows when one of them
+  -- crits (36% of the time): 2.64 arrows, not 3.
   crit = {stat = 'crit_chance', amounts = {0.2, 0.3, 0.5}, percent = true, text = '+%d%% chance of a critical hit: double damage'},
-  -- added to a troop's damage before its unit's own multiplier
+  -- (Heft and Inferno are not on the tree; their numbers are kept so the
+  -- sets read right if a node uses them again.)
   heft = {stat = 'flat_dmg', amounts = {8, 12, 20}, text = '+%d damage on every hit'},
   -- A fire hit only lights a burn: its damage dealt over BURN_DURATION, never
-  -- stacking, the strongest winning. So these are per enemy alight, and
-  -- Radiance (the Sword's own rare) keeps every burn in its aura going.
+  -- stacking, the strongest winning.
   fire = {stat = 'fire_damage', amounts = {60, 90, 150}, text = 'Hits set enemies alight: +%d burn damage over 5 seconds'},
+  -- Repeat: a fifth of all shots are loosed twice (1.2 times the arrows)
   ['repeat'] = {stat = 'repeat_attack_chance', amounts = {0.2}, percent = true, text = '%d%% chance to repeat every attack'},
 }
 -- Rare nodes whose effect is a fixed amount of damage (the Radiance aura,
@@ -127,99 +154,337 @@ PRESTIGE_SET_PIECES = {
 -- the first wave's multiplier: 4 * 1 / 5.
 PRESTIGE_FIXED_DAMAGE = 4 * PRESTIGE_WAVE_HP / 5
 PRESTIGE_FIXED_DAMAGE_CONSTANTS = {'ORBITAL_DAMAGE', 'TURRET_DAMAGE', 'SHOCK_PROC_DAMAGE'}
--- other constants of the game's that a rare node reads, and its words
+-- other constants of the game's that a node reads
 PRESTIGE_CONSTANTS = {
-  RESONANCE_DAMAGE_PER_ELEMENT = 0.5,       -- was 0.15
+  RESONANCE_DAMAGE_PER_ELEMENT = 0.5,       -- was 0.15 (not on the tree)
+  -- Bloodlust: +5% attack speed a kill, five stacks: 1.25 times the
+  -- arrows while the party keeps killing (it was 0.08, 1.4 times: more than
+  -- any other node, for a swarm level a must-buy). A stack lasts 5 s and
+  -- they fall away one at a time.
+  BLOODLUST_ASPD_BOOST_PER_STACK = 0.05,
 }
 PRESTIGE_SET_TEXT = {
   resonance = '+50% damage per element afflicting the target (burn/chill/shock)',
-  -- the Archer's shots are hitscan: extra shots go to other enemies
-  multi_shot = 'Each attack also hits 2 other enemies in range (for 25% damage)',
 }
+
+-- Focus (new, Prestige.party_hit): each arrow that hits an enemy leaves a
+-- mark on it; the enemy takes per_stack more damage from the party's hits
+-- for each mark, up to stacks marks (stacks + deep_stacks with Deep focus);
+-- all of them fall off seconds after the last arrow. The first arrow is
+-- plain, each after it a step stronger.
+--   swarmer (35): 16.5 + 17.3 = 33.8, still three arrows: worth nothing,
+--     as it should be: Focus is not for the swarm.
+--   tank (56, 13.2 an arrow): 13.2 + 13.9 + 14.5 + 15.2 = 56.8: four
+--     arrows, not five (a fifth fewer).
+--   laser (196): 13 arrows, not 15; 12 with Deep focus.
+--   boss or miniboss: 1.2 times the damage once four arrows have landed
+--     (two thirds of a second with three troops on it); Deep focus makes it
+--     1.4 (1.17 times Focus alone).
+PRESTIGE_FOCUS = {per_stack = 0.05, stacks = 4, deep_stacks = 4, seconds = 3}
+-- Giant slayer: damage times 1 + damage against enemies with at least
+-- `swarmers` times a swarmer's hp on the level (Prestige.giant_hp): lasers
+-- and mortars (5.6 swarmers), pulsars (7.7), minibosses and bosses, not
+-- tanks (1.6) or swarmers. A laser: 12 arrows, not 15; a boss: 1.25 times.
+PRESTIGE_GIANT = {damage = 0.25, swarmers = 5}
+-- Curse: enemies it curses take this much more damage from the party (on
+-- top of the curse's own -40% armour, which is nothing on a swarmer, which
+-- has none). A cursed level-1 swarmer dies to two arrows (19.8 each), not
+-- three; a cursed tank to four. Only the clumps it lands on are cursed.
+PRESTIGE_CURSE_DAMAGE = 0.2
+-- Point blank: how many times as fast the Archer attacks with the nearest
+-- enemy within each of TIER_TO_DISTANCE (60, 100, 130 px). The Archer's
+-- range is 95, so nearly every shot is at 1.2 times; with an enemy inside
+-- 60 px, 1.4. (It was 1.6, 1.3 and 1.15: more than a fifth on every shot.)
+-- Written over DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER as 1 / speed.
+PRESTIGE_POINT_BLANK = {1.4, 1.2, 1.1}
+-- Numbers the game's procs hold themselves (procs/procs.lua, objects.lua),
+-- copied here only so the tooltips can say them; tests/prestige_tree.lua
+-- reads those files and fails if the two drift apart.
+--   Splash (Proc_Splash): 40% of the arrow's damage to every other enemy
+--     within 15 px: a swarmer next to the one hit takes 6.6, so it dies to
+--     two arrows, not three. Wide splash (Proc_SplashSizeBoost): 1.5 times
+--     the reach, 2.25 times the area.
+--   Multi-Shot (Proc_Multishot): two more arrows at an angle each shot, at
+--     25% damage (4.1): in a crowd about half of them find someone, about
+--     +25%; Volley (Proc_MultishotFullDamage) makes them 50%.
+--   Storm (Proc_Shock): 25% of arrow hits throw chain lightning, 8 damage
+--     (10 x PRESTIGE_FIXED_DAMAGE) to each of up to SHOCK_MAX_CHAINS (4)
+--     enemies within 60 px, the one hit first. (Proc_Shock asks for 3, but
+--     ChainLightning always chains SHOCK_MAX_CHAINS.) +12% alone (0.25 x 8
+--     = 2 a hit against 16.5); in a crowd up to +48% (0.25 x 4 x 8), about
+--     +30% with two or three in reach.
+--   Curse (Proc_Curse, Unit:curse): every 5 s, the enemies within 50 px of
+--     an enemy within 100 px of the party, for 10 s.
+--   Frost Nova (Proc_Frostnova): once enemies are within 45 px of the
+--     party's middle, a nova 0.75 s later chills all within 48; then 5 s
+--     before the next. (Cold damage itself does no damage in this game: a
+--     cold hit only chills, CHILL_SLOW_PERCENT for CHILL_DURATION.)
+--   Bloodlust (Proc_Bloodlust): a stack lasts 5 s.
+PRESTIGE_PROC_NUMBERS = {
+  splash_damage = 0.4, splash_radius = 15, splash_wide = 1.5,
+  multishot_damage = 0.25, volley_damage = 0.5,
+  storm_chance = 0.25,
+  curse_every = 5, curse_seek = 100, curse_radius = 50, curse_seconds = 10, curse_armour = 0.4,
+  nova_trigger = 45, nova_radius = 48, nova_delay = 0.75, nova_every = 5,
+  bloodlust_seconds = 5,
+}
+-- The filler beads between the notables: plain and small by design, so the
+-- notables stay the prizes (each is about a fifth; a bead a quarter of that).
+-- They add up with each other (+5%, +10%, +15% ...: 1 + the sum), and
+-- multiply with everything else. Every bead costs a point like any node.
+--   damage 0.05: an arrow of 16.5 becomes 17.3. Kept under the level-1
+--     swarmer's breakpoint: two arrows kill a 35 hp swarmer from +6.1%
+--     (2 x 16.5 x 1.061 = 35), so one bead never changes its three arrows
+--     and two beads (+10%: 2 x 18.15 = 36.3) do. A +10% bead would be that
+--     breakpoint by itself, worth a notable on levels 1-3. Against a tank
+--     (56 hp, 13.2 an arrow) two beads make five arrows four (14.5 x 4 = 58).
+--   move 0.05: 100 px/s becomes 105, the swarmer's 50 falling a little
+--     further behind; as much as one Blood rush stack. It goes on the
+--     troops' base speed, so Bloodlust's stacks (+5% each, on the buff
+--     multiplier) multiply on top of it: four beads and five stacks are
+--     100 x 1.2 x 1.25 = 150 px/s.
+PRESTIGE_FILLER = {damage = 0.05, move = 0.05}
+PRESTIGE_FILLER_WORDS = {damage = 'damage', move = 'move speed'}
+-- The tree's nodes are placed on a small grid (Prestige.tree_nodes) and
+-- spread out by this much, so there is room between them.
+PRESTIGE_TREE_SPREAD = 1.3
 -- Troops in each unit. No node adds troops.
 PRESTIGE_UNIT_TROOPS = {archer = 3, sword = 1, shotgun = 1, laser = 1}
--- What a unit's two damage nodes (_l2, _l3) add to its troops' damage. They
--- add up (x1.2 with the first, x1.4 with both) and multiply with the first
--- node and with set pieces.
-PRESTIGE_UNIT_DAMAGE = {0.2, 0.2}
 
 -- where the arena is: enemy scaling reads these (set_position)
 Prestige.level = 1
 Prestige.wave = 1
 Prestige.debug = false
+-- the hp from which Giant slayer counts an enemy as big (set_position)
+Prestige.giant_hp = math.huge
+-- the tree's middle: the Archer, free, held from the start, never handed back
 Prestige.FREE_NODE = 'archer'
-Prestige.GATE_NODE = 'power'
 
 -- ---------------------------------------------------------------- the tree
--- Each unit's branch: the unit's hub, two arms of three common set pieces
--- ending in a rare set, a spine of two damage nodes with a rare set off
--- each, and its perks.
+-- The Archer's tree. The Archer is in the middle (0, 0): free, held from
+-- the start, never handed back, and worth nothing more by itself. Four
+-- branches go out from it, one for each kind of trouble:
+--   Focus (up):      single targets: tanks, minibosses, bosses
+--   Spread (right):  crowds: the swarm
+--   Frenzy (left):   tempo, when it is earned: kills, standing close
+--   Control (down):  staying alive against the swarm
+-- The tree is a web, not four lines. A bead is the first step each way
+-- out of the middle, then that branch's first notable (Focus, Splash,
+-- Bloodlust, Frost): level 1's three points are a bead, a notable and one
+-- more step. From there the notables are scattered at different distances,
+-- with one to three filler beads (+5% damage or +5% move speed:
+-- PRESTIGE_FILLER) on every path between two of them:
+--   - straight on along the branch: Precision and Frost Nova two beads out,
+--     Multi-Shot and Point blank one;
+--   - the inner web: one bead between each two neighbouring first notables
+--     (Focus to Splash, Splash to Frost ...), so changing branch near the
+--     middle costs a point;
+--   - the diagonals: from each of those beads two more out to a corner
+--     notable, the strong ones (Giant slayer between Focus and Spread, Storm
+--     between Spread and Control, Curse between Control and Frenzy, Repeat
+--     between Frenzy and Focus): three beads from a first notable;
+--   - the outer web: one bead between each two neighbouring outer notables
+--     (Precision to Giant slayer to Multi-Shot to Storm ...), so a corner
+--     is also one bead on from the notable beside it.
+-- A node that only deepens another (Deep focus, Wide splash, Volley, Blood
+-- rush) hangs off that node and nothing else, so it can never be held
+-- without it. Mend sits beside Frost, and also reaches the diagonal towards
+-- Curse. Damage beads are on the Focus and Spread side, move speed on the
+-- Frenzy and Control side: fifteen of each. 47 nodes to buy (17 notables,
+-- 30 beads); the most points a level gives is 16.
 --
--- Where a unit's nodes are, by the end of their id (the hub is 'hub'), in
--- the tree's own units; the first node is at 0, 0. The Archer's branch
--- radiates out from the middle: its hub just above the first node, Power
--- (arm a) sweeping down and to the right, Swift (arm b) down and to the
--- left, the damage spine straight up with Bloodlust off to the left and
--- Splash off to the right, Point blank to the right of the hub.
-Prestige.LAYOUT = {
-  archer = {
-    hub = {0, -75},
-    a1 = {70, 24}, a2 = {104, 68}, a3 = {138, 112}, an = {180, 170},
-    b1 = {-70, 24}, b2 = {-104, 68}, b3 = {-138, 112}, bn = {-180, 170},
-    l2 = {0, -152}, l3 = {0, -228},
-    x = {-98, -178}, y = {95, -218},
-    haste = {100, -112},
-  },
+-- A node (Prestige.TREE, below):
+--   id; x, y   in the tree's own units, y down (the Archer at 0, 0)
+--   links      the ids it hangs from ('start' for the Archer)
+--   shape      hub, notable or bead (Prestige.RADIUS)
+--   icon       Prestige.ICON
+--   branch     Prestige.BRANCHES: its colour and the line under its name
+--   name, text its tooltip: what it does in a few words, with its numbers
+--              (made from the tuning above, so retuning a number retunes
+--              its words). Keep them short: one line each.
+-- and what it grants, one of:
+--   unit = key   the party's unit (the Archer)
+--   set = key    one piece of an item set (items/items_v2.lua, retuned by
+--                PRESTIGE_SET_PIECES): the unit carries one item for each
+--                set node held, however many
+--   perk = key   a rule of the unit's own (Prestige.unit_has_perk): haste
+--                (Point blank), focus, focus_deep, giant
+--   filler = key 'damage' or 'move', with its amount: a filler bead
+--                (Prestige.troop_rules adds them up on each troop as it is
+--                made; combat_stats.lua's base stats read the sums)
+-- (kind is worked out from these: unit, item, perk or filler.)
+Prestige.BRANCHES = {
+  centre = {name = 'The Archer', color = 'fg'},
+  focus = {name = 'Focus: single targets', color = 'orange'},
+  spread = {name = 'Spread: crowds', color = 'brown'},
+  frenzy = {name = 'Frenzy: tempo', color = 'purple'},
+  control = {name = 'Control: staying alive', color = 'blue'},
+  between = {name = 'Between two branches', color = 'red'},
+}
+-- a filler bead is drawn in its kind's colour, whatever its branch
+Prestige.FILLER_COLOR = {damage = 'red', move = 'green'}
+
+-- Only the Archer. (The party is built from Prestige.UNITS: a unit is in it
+-- when its unit node is held.)
+Prestige.UNITS = {
+  {key = 'archer', name = 'Archer'},
 }
 
-Prestige.UNITS = {
-  {key = 'archer',  name = 'Archer',  qx = -1, qy = -1, arm_a = 'damage', note_a = 'multi_shot',     arm_b = 'aspd',      note_b = 'repeat',    leaf_x = 'bloodlust', leaf_y = 'splash',
-    -- A perk is a rule of the unit's own, one node hung straight off its hub.
-    -- Point blank is the close-range attack speed the archer had at
-    -- 88092b6c: see DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER and
-    -- Helper.Unit:distance_multiplier_for. (x, y place it in the branch's
-    -- corner when the unit has no Prestige.LAYOUT.)
-    perks = {{key = 'haste', name = 'Point blank', x = 20, y = 130,
-      text = 'Attacks faster the closer the party is to an enemy: up to 1.6 times as fast at point blank'}}},
-  -- Only the Archer for now. A second unit is a row here: with a
-  -- Prestige.LAYOUT table of its own, or without one in its quarter of the
-  -- tree (qx, qy), and a Prestige.VIEW big enough for it.
-}
+local function pct(x) return math.floor(x*100 + 0.5) .. '%' end
+local function num(x)
+  if math.abs(x - math.floor(x + 0.5)) < 1e-9 then return tostring(math.floor(x + 0.5)) end
+  return (string.format('%.2f', x):gsub('0+$', ''))
+end
+
+-- The nodes, with their words made from the numbers they read (called when
+-- the tree is built, after the game's numbers are retuned).
+function Prestige.tree_nodes()
+  local P = PRESTIGE_PROC_NUMBERS
+  local F = PRESTIGE_FOCUS
+  local blood = BLOODLUST_ASPD_BOOST_PER_STACK or PRESTIGE_CONSTANTS.BLOODLUST_ASPD_BOOST_PER_STACK
+  local blood_stacks = MAX_STACKS_BLOODLUST or 5
+  local reach = TIER_TO_DISTANCE or {60, 100, 130}
+  local B = PRESTIGE_POINT_BLANK
+  local storm = SHOCK_PROC_DAMAGE or 10 * PRESTIGE_FIXED_DAMAGE
+  -- a filler bead: kind is 'damage' or 'move' (PRESTIGE_FILLER)
+  local function bead(id, x, y, branch, kind, links)
+    local amount = PRESTIGE_FILLER[kind]
+    local what = PRESTIGE_FILLER_WORDS[kind]
+    return {id = id, x = x, y = y, shape = 'bead', icon = kind == 'damage' and 'power' or 'stride', branch = branch, links = links,
+      filler = kind, amount = amount, name = '+' .. pct(amount) .. ' ' .. what,
+      text = 'Stacks with other beads'}
+  end
+  -- Places are written on a small grid and spread out by
+  -- PRESTIGE_TREE_SPREAD (below the table).
+  local nodes = {
+    {id = 'archer', x = 0, y = 0, shape = 'hub', icon = 'archer', branch = 'centre', links = {'start'}, unit = 'archer',
+      name = 'Archer', text = 'Three archers. Always held'},
+
+    -- the first step out of the middle: a bead each way
+    bead('focus_b0', 0, -60, 'focus', 'damage', {'archer'}),
+    bead('spread_b0', 60, 0, 'spread', 'damage', {'archer'}),
+    bead('control_b0', 0, 60, 'control', 'move', {'archer'}),
+    bead('frenzy_b0', -60, 0, 'frenzy', 'move', {'archer'}),
+
+    -- Focus, up: one enemy at a time. Precision two beads further up;
+    -- Giant slayer in the corner towards Spread
+    {id = 'focus', x = 0, y = -115, shape = 'notable', icon = 'focus', branch = 'focus', links = {'focus_b0'}, perk = 'focus',
+      name = 'Focus', text = 'Arrows mark enemies: +' .. pct(F.per_stack) .. ' damage taken per mark, up to ' .. F.stacks .. '. Marks last ' .. num(F.seconds) .. ' s'},
+    {id = 'focus_deep', x = -50, y = -172, shape = 'notable', icon = 'focus_deep', branch = 'focus', links = {'focus'}, perk = 'focus_deep',
+      name = 'Deep focus', text = 'Up to ' .. (F.stacks + F.deep_stacks) .. ' Focus marks'},
+    bead('focus_b1', 0, -165, 'focus', 'damage', {'focus'}),
+    bead('focus_b2', 0, -207, 'focus', 'damage', {'focus_b1'}),
+    {id = 'precision', x = 0, y = -255, shape = 'notable', icon = 'precision', branch = 'focus', links = {'focus_b2'}, set = 'crit',
+      name = 'Precision', text = pct(PRESTIGE_SET_PIECES.crit.amounts[1]) .. ' crit chance: double damage'},
+    {id = 'giant', x = 210, y = -210, shape = 'notable', icon = 'giant', branch = 'focus', links = {'ne_2'}, perk = 'giant',
+      name = 'Giant slayer', text = '+' .. pct(PRESTIGE_GIANT.damage) .. ' damage to enemies with ' .. PRESTIGE_GIANT.swarmers .. 'x a swarmer\'s hp or more'},
+
+    -- Spread, right: the swarm. Multi-Shot a bead further out; Storm in
+    -- the corner towards Control
+    {id = 'splash', x = 115, y = 0, shape = 'notable', icon = 'splash', branch = 'spread', links = {'spread_b0'}, set = 'splash',
+      name = 'Splash', text = 'Arrows splash ' .. pct(P.splash_damage) .. ' damage within ' .. num(P.splash_radius) .. ' px'},
+    {id = 'splash_wide', x = 170, y = -50, shape = 'notable', icon = 'splash_wide', branch = 'spread', links = {'splash'}, set = 'splash',
+      name = 'Wide splash', text = 'Splash reaches ' .. num(P.splash_radius*P.splash_wide) .. ' px'},
+    bead('spread_b1', 175, 0, 'spread', 'damage', {'splash'}),
+    {id = 'multishot', x = 235, y = 0, shape = 'notable', icon = 'multi_shot', branch = 'spread', links = {'spread_b1'}, set = 'multi_shot',
+      name = 'Multi-Shot', text = '2 side arrows at ' .. pct(P.multishot_damage) .. ' damage'},
+    {id = 'multishot_2', x = 198, y = 52, shape = 'notable', icon = 'multi_shot_2', branch = 'spread', links = {'multishot'}, set = 'multi_shot',
+      name = 'Volley', text = 'Side arrows deal ' .. pct(P.volley_damage) .. ' damage'},
+    {id = 'storm', x = 210, y = 210, shape = 'notable', icon = 'lightning_ball', branch = 'spread', links = {'se_2'}, set = 'shock',
+      name = 'Storm', text = pct(P.storm_chance) .. ' chance: chain lightning, ' .. num(storm) .. ' damage to up to ' .. (SHOCK_MAX_CHAINS or 4) .. ' enemies'},
+
+    -- Frenzy, left: faster when it is earned. Point blank a bead further
+    -- out; Repeat in the corner towards Focus
+    {id = 'bloodlust', x = -115, y = 0, shape = 'notable', icon = 'bloodlust', branch = 'frenzy', links = {'frenzy_b0'}, set = 'bloodlust',
+      name = 'Bloodlust', text = 'Kills give +' .. pct(blood) .. ' attack speed for ' .. num(P.bloodlust_seconds) .. ' s, up to ' .. blood_stacks .. ' stacks (+' .. pct(blood*blood_stacks) .. ')'},
+    {id = 'frenzy', x = -170, y = -50, shape = 'notable', icon = 'frenzy', branch = 'frenzy', links = {'bloodlust'}, set = 'bloodlust',
+      name = 'Blood rush', text = 'Bloodlust stacks also give +' .. pct(BLOODLUST_SPEED_BOOST_PER_STACK or 0.05) .. ' move speed'},
+    bead('frenzy_b1', -175, 0, 'frenzy', 'move', {'bloodlust'}),
+    {id = 'point_blank', x = -235, y = 0, shape = 'notable', icon = 'haste', branch = 'frenzy', links = {'frenzy_b1'}, perk = 'haste',
+      name = 'Point blank', text = 'Shoots faster up close: x' .. num(B[2]) .. ' within ' .. reach[2] .. ' px, x' .. num(B[1]) .. ' within ' .. reach[1]},
+    {id = 'repeat', x = -210, y = -210, shape = 'notable', icon = 'repeat', branch = 'frenzy', links = {'nw_2'}, set = 'repeat',
+      name = 'Repeat', text = pct(PRESTIGE_SET_PIECES['repeat'].amounts[1]) .. ' chance to fire twice'},
+
+    -- Control, down: keep the swarm off. Mend beside Frost; Frost Nova two
+    -- beads further down; Curse in the corner towards Frenzy
+    {id = 'frost', x = 0, y = 115, shape = 'notable', icon = 'frost', branch = 'control', links = {'control_b0'}, set = 'cold',
+      name = 'Frost', text = 'Arrows slow enemies ' .. pct(CHILL_SLOW_PERCENT or 0.3) .. ' for ' .. num(CHILL_DURATION or 4) .. ' s'},
+    {id = 'mend', x = -50, y = 172, shape = 'notable', icon = 'mend', branch = 'control', links = {'frost'}, set = 'mend',
+      name = 'Mend', text = 'Every ' .. num(MEND_INTERVAL or 5) .. ' s: heals ' .. num(MEND_HEAL_AMOUNT or 18) .. ' hp, chains to ' .. (MEND_MAX_CHAINS or 3) .. ' troops'},
+    bead('control_b1', 0, 165, 'control', 'move', {'frost'}),
+    bead('control_b2', 0, 207, 'control', 'move', {'control_b1'}),
+    {id = 'frost_nova', x = 0, y = 255, shape = 'notable', icon = 'frost_nova', branch = 'control', links = {'control_b2'}, set = 'frost_nova',
+      name = 'Frost Nova', text = 'Enemies within ' .. num(P.nova_trigger) .. ' px set off a slowing nova (' .. num(P.nova_radius) .. ' px, every ' .. num(P.nova_every) .. ' s)'},
+    {id = 'curse', x = -210, y = 210, shape = 'notable', icon = 'curse', branch = 'control', links = {'sw_2'}, set = 'curse',
+      name = 'Curse', text = 'Every ' .. num(P.curse_every) .. ' s, nearby enemies take +' .. pct(PRESTIGE_CURSE_DAMAGE) .. ' damage for ' .. num(P.curse_seconds) .. ' s'},
+
+    -- the inner web: a bead between each two neighbouring first notables
+    bead('in_ne', 84, -84, 'between', 'damage', {'focus', 'splash'}),
+    bead('in_se', 84, 84, 'between', 'damage', {'splash', 'frost'}),
+    bead('in_sw', -84, 84, 'between', 'move', {'frost', 'bloodlust'}),
+    bead('in_nw', -84, -84, 'between', 'move', {'bloodlust', 'focus'}),
+    -- the diagonals: two more beads from each of those out to a corner
+    -- notable (sw_1 also reaches Mend)
+    bead('ne_1', 125, -125, 'between', 'damage', {'in_ne'}),
+    bead('ne_2', 165, -165, 'between', 'damage', {'ne_1'}),
+    bead('se_1', 125, 125, 'between', 'damage', {'in_se'}),
+    bead('se_2', 165, 165, 'between', 'move', {'se_1'}),
+    bead('sw_1', -125, 125, 'between', 'move', {'in_sw', 'mend'}),
+    bead('sw_2', -165, 165, 'between', 'move', {'sw_1'}),
+    bead('nw_1', -125, -125, 'between', 'move', {'in_nw'}),
+    bead('nw_2', -165, -165, 'between', 'damage', {'nw_1'}),
+    -- the outer web: a bead between each two neighbouring outer notables
+    bead('out_n_ne', 110, -248, 'between', 'damage', {'precision', 'giant'}),
+    bead('out_ne_e', 240, -105, 'between', 'damage', {'giant', 'multishot'}),
+    bead('out_e_se', 240, 105, 'between', 'damage', {'multishot', 'storm'}),
+    bead('out_se_s', 110, 248, 'between', 'move', {'storm', 'frost_nova'}),
+    bead('out_s_sw', -110, 248, 'between', 'move', {'frost_nova', 'curse'}),
+    bead('out_sw_w', -240, 105, 'between', 'move', {'curse', 'point_blank'}),
+    bead('out_w_nw', -240, -105, 'between', 'move', {'point_blank', 'repeat'}),
+    bead('out_nw_n', -110, -248, 'between', 'damage', {'repeat', 'precision'}),
+  }
+  for _, n in ipairs(nodes) do n.x, n.y = n.x * PRESTIGE_TREE_SPREAD, n.y * PRESTIGE_TREE_SPREAD end
+  return nodes
+end
+Prestige.TREE = {}
 
 -- Every big node's icon: one path on a 24 by 24 grid, drawn as a line in the
 -- node's colour (svg_path.lua reads them). A node has no word on it; its name
--- is in the tooltip. Most are smeltworks-idle's own.
+-- is in the tooltip. Many are smeltworks-idle's own.
 Prestige.ICON = {
   archer = 'M4.5 19.5L14 10M20 4l-9.5 2.8 6.7 6.7zM4.5 19.5v-3.5M4.5 19.5h3.5',
-  sword = 'M4.5 19.5L19.5 4.5M6 14l4 4M19.5 19.5L4.5 4.5M18 14l-4 4',
-  shotgun = 'M3 12h7M12 12l9-5.5M12 12h9M12 12l9 5.5',
-  laser = 'M3.5 9.5h5v5h-5zM8.5 12h12.5M13.5 9l1.5 3-1.5 3M17.5 9l1.5 3-1.5 3',
   power = 'M5 12.5l7-7 7 7M5 19l7-7 7 7',
-  level = 'M12 2.5l2.4 2.8-2.4 2.8-2.4-2.8zM6 15.5l6-5 6 5M6 20.5l6-5 6 5',
   haste = 'M12 4.5a7.5 7.5 0 1 0 .01 0M12 9.5a2.5 2.5 0 1 0 .01 0M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4',
   multi_shot = 'M4 6h14M15 3.5l3 2.5-3 2.5M4 12h14M15 9.5l3 2.5-3 2.5M4 18h14M15 15.5l3 2.5-3 2.5',
   ['repeat'] = 'M4.5 12a7.5 7.5 0 0 1 13-5.2M19.5 3.5V7.2H15.8M19.5 12a7.5 7.5 0 0 1-13 5.2M4.5 20.5v-3.7h3.7',
   bloodlust = 'M12 20.5S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6C20.5 15 12 20.5 12 20.5z',
   splash = 'M12 10a2 2 0 1 0 .01 0M12 6.5a5.5 5.5 0 1 0 .01 0M4.3 7.5a9.2 9.2 0 0 0 0 9M19.7 7.5a9.2 9.2 0 0 1 0 9',
-  shield = 'M12 2.5l2 5.5 5-2.5-2.5 5 5.5 1.5-5.5 2 2.5 5-5-2.5-2 5.5-2-5.5-5 2.5 2.5-5-5.5-2 5.5-1.5-2.5-5 5 2.5z',
-  orbital = 'M12 9.5a2.5 2.5 0 1 0 .01 0M12 3a9 9 0 1 0 .01 0M19.8 7.5v.01',
   mend = 'M9.5 3.5h5v6h6v5h-6v6h-5v-6h-6v-5h6z',
-  turret = 'M6.5 20.5h11M12 20.5v-6M6 9h9v5.5H6zM15 11.75h5.5',
   frost_nova = 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.8l2.5 2 2.5-2M9.5 19.2l2.5-2 2.5 2',
   curse = 'M12 3.5a7 7 0 0 0-7 7c0 2.6 1.2 4.2 3 5.3V19.5h8v-3.7c1.8-1.1 3-2.7 3-5.3a7 7 0 0 0-7-7zM9.3 11v.01M14.7 11v.01M10.5 19.5v-2M13.5 19.5v-2',
-  meteor = 'M10 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2 0 1.6.8 2.6 1.8 2.6C10.2 9.6 9 6.5 10 3zM19 13.5c.5 1.3 2 2.1 2 3.7a2 2 0 0 1-4 0c0-1.2 1.2-2 2-3.7z',
   lightning_ball = 'M12.5 2.5L6 13h5l-1.5 8.5L18 10.5h-5zM20.5 17v.01M3.5 6.5v.01',
-  resonance = 'M11 13a1.2 1.2 0 0 1 2.4 0a2.4 2.4 0 0 1-4.8 0a3.6 3.6 0 0 1 7.2 0a4.8 4.8 0 0 1-9.6 0a6 6 0 0 1 12 0M19.5 3v3.4M17.8 4.7h3.4',
+  -- drawn for this tree
+  focus = 'M12 5a7 7 0 1 0 .01 0M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6M12 12v.01',
+  focus_deep = 'M12 2.5a9.5 9.5 0 1 0 .01 0M12 6.5a5.5 5.5 0 1 0 .01 0M12 10a2 2 0 1 0 .01 0',
+  precision = 'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
+  giant = 'M3 19.5h18M4 19.5L3 7.5l5 4.5 4-7 4 7 5-4.5-1 12',
+  splash_wide = 'M12 10a2 2 0 1 0 .01 0M12 5.5a6.5 6.5 0 1 0 .01 0M12 1.5a10.5 10.5 0 1 0 .01 0',
+  multi_shot_2 = 'M4 4.5h13M14.5 2.5l2.5 2-2.5 2M4 9.5h13M14.5 7.5l2.5 2-2.5 2M4 14.5h13M14.5 12.5l2.5 2-2.5 2M4 19.5h13M14.5 17.5l2.5 2-2.5 2',
+  frenzy = 'M14 19S6.5 14 6.5 8.8A4.2 4.2 0 0 1 14 6.4a4.2 4.2 0 0 1 7.5 2.4C21.5 14 14 19 14 19zM1.5 9h3M1.5 13h3M2.5 17h4',
+  frost = 'M3.5 20.5L14 10M14 10H9M14 10v5M19 2v6M16.4 3.5l5.2 3M16.4 6.5l5.2-3',
+  stride = 'M4 6l6 6-6 6M12 6l6 6-6 6',
 }
 
 -- Node sizes, in the tree's own units (the screen scales the whole tree to
 -- fit): a hub is the biggest thing on it, a notable next, a bead small.
 Prestige.RADIUS = {hub = 27, notable = 21, bead = 7.5}
 -- The tree is laid out inside this box: its size, and where its middle is
--- in the tree's own coordinates (cx, cy: the first node, at 0, 0, so the
--- tree is centred on it). The nodes span x -201..201, y -255..191; the box
--- leaves room round them for their glow and the price above each.
-Prestige.VIEW = {w = 450, h = 560, cx = 0, cy = 0}
+-- in the tree's own coordinates (cx, cy: the Archer, at 0, 0, so the tree
+-- is centred on it). The nodes span x -312..312 and y -331.5..331.5; the
+-- box leaves room round them for their glow and the price above each. (The
+-- level list's pane draws it at about 1.3 on a 1920x1080 window, 1 on
+-- 1440x810.)
+Prestige.VIEW = {w = 700, h = 740, cx = 0, cy = 0}
 
 Prestige.NODES = {}
 Prestige.NODE = {}
@@ -227,6 +492,9 @@ Prestige.NEIGHBORS = {}
 
 local function add_node(n)
   n.cost = n.id == Prestige.FREE_NODE and 0 or PRESTIGE_NODE_PRICE
+  n.kind = n.unit and 'unit' or n.set and 'item' or n.perk and 'perk' or n.filler and 'filler' or 'none'
+  -- every node belongs to the one unit there is
+  n.unit = n.unit or Prestige.UNITS[1].key
   n.index = #Prestige.NODES + 1
   table.insert(Prestige.NODES, n)
   Prestige.NODE[n.id] = n
@@ -234,54 +502,8 @@ local function add_node(n)
 end
 
 local function build_tree()
-  -- the first node, in the middle: every unit's hub hangs from it
-  add_node{id = Prestige.GATE_NODE, x = 0, y = 0, kind = 'gate', shape = 'notable', icon = 'power', links = {'start'},
-    name = '+' .. math.floor((PRESTIGE_GATE_DAMAGE - 1) * 100 + 0.5) .. '% damage',
-    text = 'Every troop deals ' .. math.floor((PRESTIGE_GATE_DAMAGE - 1) * 100 + 0.5) .. '% more damage'}
-
-  for _, u in ipairs(Prestige.UNITS) do
-    -- a node's place: from the unit's layout, or else its quarter
-    local layout = Prestige.LAYOUT[u.key]
-    local function at(lx, ly, suffix)
-      local p = layout and layout[suffix]
-      if p then return p[1], p[2] end
-      return (u.qx or 1)*lx, (u.qy or -1)*ly
-    end
-    local k = u.key
-    local x, y = at(90, 70, 'hub')
-    add_node{id = k, x = x, y = y, kind = 'unit', shape = 'hub', unit = k, icon = k, links = {Prestige.GATE_NODE}}
-
-    local prev = k
-    for i = 1, 3 do
-      x, y = at(95 + 55*i, 70, 'a' .. i)
-      prev = add_node{id = k .. '_a' .. i, x = x, y = y, kind = 'item', shape = 'bead', unit = k, set = u.arm_a, piece = i, links = {prev}}
-    end
-    x, y = at(330, 70, 'an')
-    add_node{id = k .. '_an', x = x, y = y, kind = 'item', shape = 'notable', unit = k, set = u.note_a, icon = u.note_a, links = {prev}}
-
-    prev = k
-    for i = 1, 3 do
-      x, y = at(90, 78 + 52*i, 'b' .. i)
-      prev = add_node{id = k .. '_b' .. i, x = x, y = y, kind = 'item', shape = 'bead', unit = k, set = u.arm_b, piece = i, links = {prev}}
-    end
-    x, y = at(90, 300, 'bn')
-    add_node{id = k .. '_bn', x = x, y = y, kind = 'item', shape = 'notable', unit = k, set = u.note_b, icon = u.note_b, links = {prev}}
-
-    x, y = at(215, 170, 'l2')
-    add_node{id = k .. '_l2', x = x, y = y, kind = 'boost', shape = 'hub', unit = k, amount = PRESTIGE_UNIT_DAMAGE[1], icon = 'level', links = {k}}
-    x, y = at(360, 250, 'l3')
-    add_node{id = k .. '_l3', x = x, y = y, kind = 'boost', shape = 'hub', unit = k, amount = PRESTIGE_UNIT_DAMAGE[2], icon = 'level', links = {k .. '_l2'}}
-    x, y = at(190, 268, 'x')
-    add_node{id = k .. '_x', x = x, y = y, kind = 'item', shape = 'notable', unit = k, set = u.leaf_x, icon = u.leaf_x, links = {k .. '_l2'}}
-    x, y = at(470, 205, 'y')
-    add_node{id = k .. '_y', x = x, y = y, kind = 'item', shape = 'notable', unit = k, set = u.leaf_y, icon = u.leaf_y, links = {k .. '_l3'}}
-
-    for _, perk in ipairs(u.perks or {}) do
-      x, y = at(perk.x, perk.y, perk.key)
-      add_node{id = k .. '_' .. perk.key, x = x, y = y, kind = 'perk', shape = 'notable', unit = k, perk = perk.key, name = perk.name, text = perk.text, icon = perk.key, links = {k}}
-    end
-  end
-
+  Prestige.TREE = Prestige.tree_nodes()
+  for _, n in ipairs(Prestige.TREE) do add_node(n) end
   for _, n in ipairs(Prestige.NODES) do
     Prestige.NEIGHBORS[n.id] = Prestige.NEIGHBORS[n.id] or {}
     for _, l in ipairs(n.links) do
@@ -293,14 +515,14 @@ local function build_tree()
     end
   end
 end
-build_tree()
 
--- Builds the tree again from Prestige.UNITS, after a unit row is added or
--- taken away.
+-- Builds the tree (again): after the game's numbers are retuned, so its
+-- words say them, or after Prestige.tree_nodes is changed.
 function Prestige.rebuild_tree()
   Prestige.NODES, Prestige.NODE, Prestige.NEIGHBORS = {}, {}, {}
   build_tree()
 end
+Prestige.rebuild_tree()
 
 function Prestige.unit_def(key)
   for _, u in ipairs(Prestige.UNITS) do
@@ -316,10 +538,30 @@ function Prestige.progress()
   state = state or {}
   local p = state.prestige
   if type(p) ~= 'table' or type(p.cleared) ~= 'table' then
-    p = {cleared = {}}
+    p = {cleared = {}, layout = PRESTIGE_SAVE_LAYOUT}
     state.prestige = p
   end
+  if p.layout ~= PRESTIGE_SAVE_LAYOUT then Prestige.migrate(p) end
   return p
+end
+
+-- A save from the ten-level layout: its levels 1-3 are the same levels in
+-- the same places, so those stay cleared (each only if the ones before it
+-- are, as the chain opens them); the rest meant other levels and are
+-- dropped, with the last level played unless it is one of those.
+function Prestige.migrate(p)
+  local cleared = {}
+  for _, level in ipairs(PRESTIGE_OLD_SAVE_KEEP) do
+    if p.cleared[level] ~= true then break end
+    cleared[level] = true
+  end
+  local keep_last = false
+  for _, level in ipairs(PRESTIGE_OLD_SAVE_KEEP) do
+    if p.last_level == level then keep_last = true end
+  end
+  if not keep_last then p.last_level = nil end
+  p.cleared = cleared
+  p.layout = PRESTIGE_SAVE_LAYOUT
 end
 
 function Prestige.save()
@@ -338,32 +580,82 @@ function Prestige.reset()
 end
 
 -- ---------------------------------------------------------------- the run
--- The points a run on this level starts with, by its column in the grid
--- (PRESTIGE_LEVEL_POINTS)
+-- The points a run on this level starts with (PRESTIGE_LEVEL_POINTS by its
+-- place; a level not in the grid, the first level's)
 function Prestige.level_points(level)
-  return PRESTIGE_LEVEL_POINTS.base + PRESTIGE_LEVEL_POINTS.per_level * (Prestige.level_column(level) - 1)
+  local i = Prestige.level_index(level)
+  return PRESTIGE_LEVEL_POINTS[i or 1] or PRESTIGE_LEVEL_POINTS[1]
 end
 
 -- The run in play: its level, the wave it is on, the points left, the tree
 -- bought, and whether the level has been started (left the tree). Plain
 -- data, saved with the run (run.prestige_run).
 function Prestige.new_run(level)
-  Prestige.run = {level = level, wave = 1, points = Prestige.level_points(level), tree = {[Prestige.FREE_NODE] = true}, started = false}
+  Prestige.run = {level = level, wave = 1, points = Prestige.level_points(level), tree = {[Prestige.FREE_NODE] = true}, started = false, layout = PRESTIGE_SAVE_LAYOUT}
   return Prestige.run
 end
 
+-- Whether a saved run's level number means the same level now: a run saved
+-- under the ten-level layout does not, and is not continued.
+function Prestige.run_current(r)
+  return type(r) == 'table' and r.layout == PRESTIGE_SAVE_LAYOUT
+end
+
+-- The held nodes of a tree that the middle reaches through held nodes.
+local function reached_from_middle(tree, without)
+  local reached, queue = {}, {}
+  for _, node in ipairs(Prestige.NODES) do
+    if node.id ~= without and tree[node.id] then
+      for _, l in ipairs(node.links) do
+        if l == 'start' and not reached[node.id] then reached[node.id] = true; table.insert(queue, node.id) end
+      end
+    end
+  end
+  local i = 1
+  while queue[i] do
+    for _, other in ipairs(Prestige.NEIGHBORS[queue[i]] or {}) do
+      if other ~= 'start' and other ~= without and tree[other] and not reached[other] then
+        reached[other] = true
+        table.insert(queue, other)
+      end
+    end
+    i = i + 1
+  end
+  return reached
+end
+
 -- Takes up a run's table (from run.txt) as the run in play, putting right
--- anything missing or unknown. Returns it.
+-- anything missing or unknown. A node the tree no longer has (a run saved
+-- under an older tree: power, archer_a1, archer_l2 ...), or one cut off from
+-- the middle without them, is dropped and its point handed back; such a
+-- run goes back to the level list to spend them (started is cleared).
+-- Returns it.
 function Prestige.resume(r)
   if type(r) ~= 'table' then return Prestige.new_run(nil) end
   r.wave = math.max(1, math.floor(tonumber(r.wave) or 1))
   r.points = math.max(0, math.floor(tonumber(r.points) or 0))
   r.started = r.started == true
+  r.layout = PRESTIGE_SAVE_LAYOUT
   if type(r.tree) ~= 'table' then r.tree = {} end
-  for id in pairs(r.tree) do
-    if not Prestige.NODE[id] or r.tree[id] ~= true then r.tree[id] = nil end
+  local back = 0
+  for id, held in pairs(r.tree) do
+    if id ~= Prestige.FREE_NODE and (not Prestige.NODE[id] or held ~= true) then
+      r.tree[id] = nil
+      if held == true then back = back + PRESTIGE_NODE_PRICE end
+    end
   end
   r.tree[Prestige.FREE_NODE] = true
+  local reached = reached_from_middle(r.tree)
+  for _, node in ipairs(Prestige.NODES) do
+    if r.tree[node.id] and not reached[node.id] then
+      r.tree[node.id] = nil
+      back = back + node.cost
+    end
+  end
+  if back > 0 then
+    r.points = r.points + back
+    r.started = false
+  end
   Prestige.run = r
   return r
 end
@@ -415,21 +707,24 @@ function Prestige.unit_item_count(unit_key)
   return n
 end
 
--- whether a unit in the party has one of its perk nodes
+-- whether a unit in the party holds one of its perk nodes (Point blank is
+-- 'haste'; 'focus', 'focus_deep', 'giant')
 function Prestige.unit_has_perk(unit_key, perk)
-  if not unit_key or not Prestige.NODE[unit_key .. '_' .. perk] then return false end
-  return Prestige.has(unit_key) and Prestige.has(unit_key .. '_' .. perk)
+  if not unit_key or not Prestige.has(unit_key) then return false end
+  for _, node in ipairs(Prestige.NODES) do
+    if node.perk == perk and node.unit == unit_key and Prestige.has(node.id) then return true end
+  end
+  return false
 end
 
--- what a unit's troops' damage is multiplied by from its damage nodes
--- (combat_stats reads it); 1 for a unit not in the tree
-function Prestige.unit_damage_mult(unit_key)
-  if not unit_key or not Prestige.NODE[unit_key] then return 1 end
-  local mult = 1
+-- how many of a set's nodes a unit in the party holds
+function Prestige.unit_set_count(unit_key, set_key)
+  if not unit_key or not Prestige.has(unit_key) then return 0 end
+  local n = 0
   for _, node in ipairs(Prestige.NODES) do
-    if node.kind == 'boost' and node.unit == unit_key and Prestige.has(node.id) then mult = mult + node.amount end
+    if node.set == set_key and node.unit == unit_key and Prestige.has(node.id) then n = n + 1 end
   end
-  return mult
+  return n
 end
 
 -- how many troops a unit has
@@ -444,27 +739,17 @@ function Prestige.touches(id)
   return false
 end
 
--- The first node is held: the rest of the tree is open for business.
-function Prestige.gate_open() return Prestige.has(Prestige.GATE_NODE) end
-
--- what every troop's damage is multiplied by (combat_stats reads it)
-function Prestige.damage_mult()
-  return Prestige.has(Prestige.GATE_NODE) and PRESTIGE_GATE_DAMAGE or 1
-end
-
--- The whole tree is shown from the start (the first node still has to be
--- bought before anything else).
+-- The whole tree is shown from the start.
 function Prestige.visible(id)
   return Prestige.NODE[id] ~= nil
 end
 
 -- nil when the node can be bought, otherwise why not:
---   'held' 'gated' 'not_connected' 'party_full' 'points'
+--   'held' 'not_connected' 'party_full' 'points'
 function Prestige.blocked_reason(id)
   local node = Prestige.NODE[id]
   if not node then return 'unknown' end
   if Prestige.has(id) then return 'held' end
-  if id ~= Prestige.GATE_NODE and not Prestige.gate_open() then return 'gated' end
   if not Prestige.touches(id) then return 'not_connected' end
   if node.kind == 'unit' and Prestige.party_size() >= PRESTIGE_MAX_PARTY then return 'party_full' end
   if Prestige.points() < node.cost then return 'points' end
@@ -482,32 +767,15 @@ function Prestige.buy(id)
   return true
 end
 
--- A held node can be handed back for its price unless it is the free unit,
--- the first node, or another held node would be cut off from the middle
--- without it.
-function Prestige.kept(id) return id == Prestige.FREE_NODE or id == Prestige.GATE_NODE end
+-- A held node can be handed back for its price unless it is the Archer in
+-- the middle, or another held node would be cut off from the middle
+-- without it (a held node with a second way in, round the web, can go).
+function Prestige.kept(id) return id == Prestige.FREE_NODE end
 
 function Prestige.can_refund(id)
   if Prestige.kept(id) or not Prestige.NODE[id] or not Prestige.has(id) then return false end
   local tree = Prestige.run_data().tree
-  local reached, queue = {}, {}
-  for _, node in ipairs(Prestige.NODES) do
-    if node.id ~= id and tree[node.id] then
-      for _, l in ipairs(node.links) do
-        if l == 'start' and not reached[node.id] then reached[node.id] = true; table.insert(queue, node.id) end
-      end
-    end
-  end
-  local i = 1
-  while queue[i] do
-    for _, other in ipairs(Prestige.NEIGHBORS[queue[i]] or {}) do
-      if other ~= 'start' and other ~= id and tree[other] and not reached[other] then
-        reached[other] = true
-        table.insert(queue, other)
-      end
-    end
-    i = i + 1
-  end
+  local reached = reached_from_middle(tree, id)
   for _, node in ipairs(Prestige.NODES) do
     if node.id ~= id and tree[node.id] and not reached[node.id] then return false end
   end
@@ -586,7 +854,7 @@ function Prestige.level_waves(level)
   return PRESTIGE_LEVEL_WAVES_BY_LEVEL[level] or PRESTIGE_LEVEL_WAVES
 end
 
--- An authored level's place in PRESTIGE_LEVELS (1 to 10), or nil
+-- A level's place in PRESTIGE_LEVELS (1 to 20, its own number), or nil
 function Prestige.level_index(level)
   for i, l in ipairs(PRESTIGE_LEVELS) do
     if l == level then return i end
@@ -607,14 +875,14 @@ function Prestige.level_column(level)
   return (i - 1) % row_length + 1
 end
 
--- The authored level that must be cleared to open this one, or nil.
+-- The level that must be cleared to open this one, or nil.
 function Prestige.level_requires(level)
   local i = Prestige.level_index(level)
   local need = i and PRESTIGE_LEVEL_UNLOCK[i]
   return need and PRESTIGE_LEVELS[need] or nil
 end
 
--- the authored levels that clearing this one opens
+-- the levels that clearing this one opens
 function Prestige.levels_opened_by(level)
   local out = {}
   for _, other in ipairs(PRESTIGE_LEVELS) do
@@ -623,7 +891,7 @@ function Prestige.levels_opened_by(level)
   return out
 end
 
--- Cleared levels are kept by their authored number.
+-- Cleared levels are kept by their number (PRESTIGE_SAVE_LAYOUT).
 function Prestige.cleared(level) return Prestige.progress().cleared[level] == true end
 
 -- Place 1 is always open; every other opens when the level it requires is
@@ -663,6 +931,22 @@ function Prestige.level_boss(level)
   return boss and pretty(boss) or nil
 end
 
+-- 'boss', 'intro' (it brings something new: LEVEL_INTRODUCES) or 'mix'
+-- (it combines what earlier levels brought)
+function Prestige.level_kind(level)
+  if Prestige.is_boss(level) then return 'boss' end
+  if LEVEL_INTRODUCES and LEVEL_INTRODUCES[level] then return 'intro' end
+  return 'mix'
+end
+
+-- what an introduction level brings, as names the player reads; {} for
+-- any other level
+function Prestige.level_new(level)
+  local out = {}
+  for i, key in ipairs((LEVEL_INTRODUCES and LEVEL_INTRODUCES[level]) or {}) do out[i] = pretty(key) end
+  return out
+end
+
 -- what a level sends at the party, read from its spawn table
 function Prestige.level_roster(level)
   local seen, out = {}, {}
@@ -675,7 +959,8 @@ function Prestige.level_roster(level)
     for _, key in ipairs({'swarmer', 'tank', 'small_archer', 'special'}) do
       if points and points[key] then add(key) end
     end
-    if cfg.spawn_director and cfg.spawn_director.crossing then add('crossing_pack') end
+    local packs = cfg.spawn_director and cfg.spawn_director.crossing
+    if packs then add(packs.mode == 'chase' and 'swarmer_pack' or 'crossing_pack') end
     local rest = {}
     for key in pairs(points or {}) do
       if not seen[key] then table.insert(rest, key) end
@@ -690,10 +975,21 @@ function Prestige.level_roster(level)
 end
 
 -- Tells enemy scaling where the arena is. The debug arena is unscaled.
+-- Also works out Giant slayer's line for the level (Prestige.giant_hp).
 function Prestige.set_position(level, wave, debug)
   Prestige.level = level or 1
   Prestige.wave = math.max(1, wave or 1)
   Prestige.debug = debug and true or false
+  Prestige.giant_hp = Prestige.big_enemy_hp(Prestige.level)
+end
+
+-- The hp from which an enemy is big to Giant slayer: PRESTIGE_GIANT.swarmers
+-- times a swarmer's hp where the arena is (so it rises with the level, and
+-- with a boss level's hp).
+function Prestige.big_enemy_hp(level)
+  local swarmer = enemy_type_to_stats and enemy_type_to_stats.swarmer
+  if type(SCALED_ENEMY_HP) ~= 'function' or not REGULAR_ENEMY_HP or not swarmer then return math.huge end
+  return PRESTIGE_GIANT.swarmers * SCALED_ENEMY_HP(level or 1, REGULAR_ENEMY_HP) * (swarmer.hp or 1)
 end
 
 -- enemy hp on top of the authored curve: PRESTIGE_WAVE_HP, growing each
@@ -714,10 +1010,32 @@ function Prestige.dmg_mult(level, wave)
 end
 
 -- ---------------------------------------------------------------- waves and cores
--- The cores to pick up on a wave of a level, or nil (a boss level and the
--- debug arena have no quota).
+-- A level's miniboss wave ({wave, type, name}) if it has one
+function Prestige.level_miniboss(level)
+  return PRESTIGE_MINIBOSS_WAVES[level]
+end
+
+-- The miniboss of a wave of a level ({wave, type, name}), or nil
+function Prestige.miniboss(level, wave)
+  local m = PRESTIGE_MINIBOSS_WAVES[level]
+  if not m or Prestige.is_boss(level) or Prestige.is_debug(level) then return nil end
+  wave = math.max(1, math.min(Prestige.level_waves(level), wave or 1))
+  if m.wave == wave then return m end
+  return nil
+end
+
+-- What comes with a miniboss (a PRESTIGE_MINIBOSS_WAVES entry): its escort
+-- setpoints, or PRESTIGE_MINIBOSS_ESCORT
+function Prestige.miniboss_escort(m)
+  if not m then return nil end
+  return m.escort or PRESTIGE_MINIBOSS_ESCORT
+end
+
+-- The cores to pick up on a wave of a level, or nil (a boss level, a
+-- miniboss wave and the debug arena have no quota).
 function Prestige.wave_quota(level, wave)
   if Prestige.is_boss(level) or Prestige.is_debug(level) then return nil end
+  if Prestige.miniboss(level, wave) then return nil end
   wave = math.max(1, math.min(Prestige.level_waves(level), wave or 1))
   return PRESTIGE_WAVE_QUOTA + PRESTIGE_WAVE_QUOTA_STEP * (wave - 1)
 end
@@ -848,6 +1166,10 @@ end
 function Prestige.install_tuning()
   if Prestige.tuning_installed then return end
   Prestige.tuning_installed = true
+  -- Point blank's speeds, as the cooldown multipliers the game reads
+  if type(DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER) == 'table' then
+    for tier, speed in ipairs(PRESTIGE_POINT_BLANK) do DISTANCE_TIER_TO_COOLDOWN_MULTIPLIER[tier] = 1 / speed end
+  end
   for set_key, piece in pairs(PRESTIGE_SET_PIECES) do
     local set_def = ITEM_SETS and ITEM_SETS[set_key]
     local stat = ITEM_STATS and ITEM_STATS[piece.stat]
@@ -867,8 +1189,92 @@ function Prestige.install_tuning()
   for _, name in ipairs(PRESTIGE_FIXED_DAMAGE_CONSTANTS) do
     if type(_G[name]) == 'number' then _G[name] = _G[name] * PRESTIGE_FIXED_DAMAGE end
   end
+  -- the nodes' words say the numbers just written
+  Prestige.rebuild_tree()
 end
 Prestige.install_tuning()
+
+-- ---------------------------------------------------------------- the Archer's hit rules
+-- Focus, Deep focus, Giant slayer and Curse change what the party's hits do
+-- to an enemy. A troop's rules are read once, when it is made (Troop:init
+-- calls Prestige.troop_rules); Helper.Damage:apply_hit calls
+-- Prestige.party_hit only for a troop that holds one of them, so without
+-- these nodes a hit costs one field read. Focus's marks are two numbers on
+-- the enemy (focus_stacks, focus_until): no table is made per hit.
+function Prestige.troop_rules(troop)
+  local key = troop.character
+  local stacks = 0
+  if Prestige.unit_has_perk(key, 'focus') then stacks = stacks + PRESTIGE_FOCUS.stacks end
+  if Prestige.unit_has_perk(key, 'focus_deep') then stacks = stacks + PRESTIGE_FOCUS.deep_stacks end
+  troop.focus_max_stacks = stacks
+  troop.giant_slayer = Prestige.unit_has_perk(key, 'giant')
+  troop.curse_damage = Prestige.unit_set_count(key, 'curse') > 0
+  troop.party_hit_rules = stacks > 0 or troop.giant_slayer or troop.curse_damage
+  -- the filler beads: read by the troop's base stats (combat_stats.lua
+  -- _set_unit_base_stats) when it first works out its stats, so they cost
+  -- nothing after
+  troop.filler_damage = Prestige.filler_total('damage', key)
+  troop.filler_move = Prestige.filler_total('move', key)
+  return troop
+end
+
+-- What a unit's held filler beads of one kind add up to (0.15 for three
+-- +5% beads); 0 with no run.
+function Prestige.filler_total(kind, unit_key)
+  unit_key = unit_key or Prestige.FREE_NODE
+  if not Prestige.has(unit_key) then return 0 end
+  local sum = 0
+  for _, node in ipairs(Prestige.NODES) do
+    if node.filler == kind and node.unit == unit_key and Prestige.has(node.id) then sum = sum + node.amount end
+  end
+  return sum
+end
+
+-- A party hit on an enemy (after its crit, before the enemy's armour):
+-- returns the damage it does. primary is an arrow's own hit (it leaves a
+-- Focus mark); splash, chains and the rest only feel the marks there are.
+-- now is the game's clock (Helper.Time.time).
+function Prestige.party_hit(enemy, damage, troop, primary, now)
+  local mult = 1
+  local cap = troop.focus_max_stacks
+  if cap and cap > 0 then
+    local stacks = enemy.focus_stacks or 0
+    if stacks > 0 and now > (enemy.focus_until or 0) then stacks = 0 end
+    mult = 1 + PRESTIGE_FOCUS.per_stack * stacks
+    if primary then
+      if stacks < cap then stacks = stacks + 1 end
+      enemy.focus_until = now + PRESTIGE_FOCUS.seconds
+    end
+    enemy.focus_stacks = stacks
+  end
+  if troop.giant_slayer and (enemy.max_hp or 0) >= Prestige.giant_hp then mult = mult * (1 + PRESTIGE_GIANT.damage) end
+  if troop.curse_damage and enemy.buffs and enemy.buffs.curse then mult = mult * (1 + PRESTIGE_CURSE_DAMAGE) end
+  return damage * mult
+end
+
+-- How many Focus marks an enemy has now (0 once they have fallen off).
+function Prestige.focus_marks(enemy, now)
+  local stacks = enemy.focus_stacks or 0
+  if stacks > 0 and now > (enemy.focus_until or 0) then return 0 end
+  return stacks
+end
+
+-- Focus's marks on an enemy: a small pip each in a row over its head
+-- (Unit:draw_buffs calls this only for an enemy with marks).
+local FOCUS_PIP_GAP = 3
+function Prestige.draw_focus(enemy)
+  local stacks = Prestige.focus_marks(enemy, Helper.Time.time)
+  if stacks <= 0 then
+    enemy.focus_stacks = 0
+    return
+  end
+  local shape = enemy.shape
+  local size = (shape and (shape.h or shape.w or (shape.rs and shape.rs*2))) or 8
+  local y = enemy.y - size/2 - 4
+  local x = enemy.x - (stacks - 1)*FOCUS_PIP_GAP/2
+  local color = orange[0]
+  for i = 0, stacks - 1 do graphics.circle(x + i*FOCUS_PIP_GAP, y, 1, color) end
+end
 
 -- ---------------------------------------------------------------- enemy scaling
 local function wrap(name, mult)

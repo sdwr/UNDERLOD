@@ -10,6 +10,8 @@ enemy_size_to_xy = {
   pulsar = {x = 30, y = 30},
   large = {x = 24, y = 24},
   huge = {x = 36, y = 24},
+  -- the minibosses made from a regular enemy (enemies/miniboss/variant.lua)
+  miniboss = {x = 34, y = 34},
 
   -- Sprite scale derives from shape.w (see calculate_enemy_scale), so growing
   -- this grows the visual too. Attack radii are fixed constants and unaffected.

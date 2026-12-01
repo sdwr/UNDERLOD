@@ -968,6 +968,8 @@ enemy_type_to_size = {
 
   -- Minibosses
   ['bigstomper'] = 'huge',
+  ['great_mortar'] = 'miniboss',
+  ['great_pulse_walker'] = 'miniboss',
   
   -- Static enemies
   ['dragonegg'] = 'small',

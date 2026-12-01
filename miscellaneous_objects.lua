@@ -701,7 +701,7 @@ function Stomp:stomp()
     self.current_color = self.color:clone()
     self.current_color.a = 0.3
 
-    earth2:play{pitch = random:float(0.95, 1.05), volume = self.sound_volume}
+    earth2:play{pitch = self.impact_pitch or random:float(0.95, 1.05), volume = self.sound_volume}
     
     -- 5. On impact, start the expanding yellow circle animation.
     self.t:tween(0.2, self, {impact_radius = self.attack_sensor.rs}, math.linear)
@@ -803,11 +803,48 @@ end
 MortarShell = Stomp:extend()
 MortarShell.__class_name = 'MortarShell'
 
+-- How a shell looks and sounds, by its shell_style. 'rock' (Stompy's
+-- boulder) is drawn by its own branch below and has no entry; a style here
+-- gives:
+--   size        radius of the round (px); also its shadow's
+--   dark, core  how much darker its body and lighter its core are than
+--               shell_color (0 to 1)
+--   trail       length (px) of the streak behind it along its path
+--   spin        radians a second of the notch on its rim
+--   ring, sparks  the impact: a ring of this radius in its colour, and
+--               this many particles
+--   volume, impact_pitch  its sounds: the warning's and landing's volume
+--               (Stomp's sound_volume) and the landing thud's pitch
+MORTAR_SHELL_STYLES = {
+  -- the mortar enemy's round: small, dark, a bright core and a short streak
+  -- flight: seconds in the air, in place of the caller's; warn_from: the
+  -- share of the flight gone before the landing circle shows (it then fills
+  -- over what is left: about a second)
+  round = {size = 2.5, dark = 0.55, core = 0.35, trail = 7, spin = 14,
+    ring = 9, sparks = 4, volume = 0.25, impact_pitch = 1.6,
+    flight = 2.4, warn_from = 0.55},
+}
+
 function MortarShell:init(args)
   self.source_x, self.source_y = args.source_x, args.source_y
   self.shell_color = (args.shell_color or (args.shell_style == 'rock' and grey[0]) or orange[0]):clone()
   self.shadow_color = black[0]:clone()
   self.shadow_color.a = 0.3
+  local style = MORTAR_SHELL_STYLES[args.shell_style]
+  if style then
+    self.style = style
+    if style.flight then args.chargeTime = style.flight end
+    args.sound_volume = args.sound_volume or style.volume
+    args.impact_pitch = args.impact_pitch or style.impact_pitch
+    self.round_dark = self.shell_color:clone()
+    self.round_core = self.shell_color:clone()
+    for _, channel in ipairs({'r', 'g', 'b'}) do
+      self.round_dark[channel] = self.round_dark[channel] * (1 - style.dark)
+      self.round_core[channel] = math.min(1, self.round_core[channel] + style.core)
+    end
+    self.round_trail = self.shell_color:clone()
+    self.round_trail.a = 0.6
+  end
   MortarShell.super.init(self, args)
   if self.shell_style == 'rock' then
     self.rock_size = random:float(5, 7)
@@ -836,13 +873,38 @@ function MortarShell:flight_position()
 end
 
 function MortarShell:draw_ground()
-  MortarShell.super.draw_ground(self)
+  local warn_from = self.style and self.style.warn_from
+  if warn_from and self.visual_phase == 'charging' then
+    -- the landing circle shows only for the last part of the flight, filling
+    -- from empty over that part
+    local time, charge = self.currentTime, self.chargeTime
+    local hidden = charge * warn_from
+    if time >= hidden then
+      self.currentTime, self.chargeTime = time - hidden, charge - hidden
+      MortarShell.super.draw_ground(self)
+      self.currentTime, self.chargeTime = time, charge
+    end
+  else
+    MortarShell.super.draw_ground(self)
+  end
   if self.visual_phase ~= 'charging' then return end
   local x, y, height = self:flight_position()
   local scale = 1 - 0.35 * height / self.arc_height
   graphics.push(x, y, 0, scale, scale * 0.5)
-  graphics.circle(x, y, self.rock_size or 4, self.shadow_color)
+  graphics.circle(x, y, self.rock_size or (self.style and self.style.size + 1) or 4, self.shadow_color)
   graphics.pop()
+end
+
+-- a styled shell's landing: Stomp's hit, then a small ring and a few sparks
+-- in its colour
+function MortarShell:stomp()
+  MortarShell.super.stomp(self)
+  local style = self.style
+  if not style or self.dead then return end
+  HitCircle{group = main.current.effects, x = self.x, y = self.y, rs = style.ring, color = self.shell_color, duration = 0.15}
+  for _ = 1, style.sparks do
+    HitParticle{group = main.current.effects, x = self.x, y = self.y, color = self.round_core}
+  end
 end
 
 function MortarShell:draw()
@@ -863,6 +925,19 @@ function MortarShell:draw()
     graphics.polygon({x+0.15,y-0.15, x+0.95,y-0.35, x+0.7,y+0.65,
       x-0.1,y+1}, self.rock_shade)
     graphics.pop()
+    return
+  end
+  local style = self.style
+  if style then
+    -- the round: a streak back along its path, a dark body, a bright core
+    -- and a notch on the rim that spins
+    local size = style.size
+    local tx, ty = x - math.cos(angle) * style.trail, y - math.sin(angle) * style.trail
+    graphics.line(tx, ty, x, y, self.round_trail, size)
+    graphics.circle(x, y, size, self.round_dark)
+    graphics.circle(x, y, size * 0.45, self.round_core)
+    local spin = style.spin * self.currentTime
+    graphics.circle(x + math.cos(spin) * size * 0.75, y + math.sin(spin) * size * 0.75, size * 0.3, self.round_core)
     return
   end
   graphics.push(x, y, angle)

@@ -7,15 +7,21 @@ function Archer_Troop:init(data)
   -- Cast/cooldown values are now set in calculate_stats() first run
 end
 
--- The Marine's rifle is hitscan: the shot lands as the cast ends
--- (HitscanShot), no projectile.
 function Archer_Troop:create_spelldata()
   return {
+    group = main.current.main,
     on_attack_callbacks = true,
+    spell_duration = 10,
+    bullet_size = 3,
+    pierce = false,
+    homing = true,
+    speed = 210,
+    is_troop = true,
     color = blue[0],
     damage = function() return self.dmg end,
-    -- Quieter and higher-pitched than the default arrow release (2 / 1.0):
-    -- the archer fires often enough that the default was fatiguing.
+    -- Quieter and higher-pitched than the default arrow release (2 / 1.0).
+    -- At 0.45s cooldown the archer fires often enough that the old sound was
+    -- fatiguing; this keeps the "thwip" present but lighter.
     volume = 0.6,
     pitch = 1.4,
   }
@@ -23,57 +29,56 @@ end
 
 function Archer_Troop:setup_cast(cast_target)
   local data = {
-    name = 'shot',
+    name = 'arrow',
+    viable = function() return Helper.Spell:target_is_in_range(self, self.attack_sensor.rs, cast_target, false) end,
     oncast = function() end,
     oncastfinish = function() 
       self:stretch_on_attack()
     end,
-    -- the target must still be alive and in range when the shot lands
-    valid_on_cast = function(cast) return Hitscan_Target_Valid(self, cast.target) end,
     unit = self,
     target = cast_target,
     backswing = self.backswing,
     instantspell = true,
-    spellclass = HitscanShot,
+    spellclass = ArrowProjectile,
     spelldata = self:create_spelldata()
   }
   self.castObject = Cast(data)
 end
 
 --instant attack skips the unit cooldown, is a double attack or retaliate
-function Archer_Troop:instant_attack(cast_target, damage_multi)
+function Archer_Troop:instant_attack(cast_target)
   local spelldata = self:create_spelldata()
   spelldata.on_attack_callbacks = false
   spelldata.unit = self
   spelldata.target = cast_target
-  if damage_multi then
-    spelldata.damage = function() return self.dmg * damage_multi end
-  end
-  HitscanShot(spelldata)
+  ArrowProjectile(spelldata)
+end
+  
+function Archer_Troop:instant_attack_at_angle(angle, damage_multi)
+  local spelldata = self:create_spelldata()
+  spelldata.on_attack_callbacks = false
+  spelldata.unit = self
+  spelldata.angle = angle
+  spelldata.damage = function() return self.dmg * damage_multi end
+  ArrowProjectile(spelldata)
 end
 
--- Multi-shot: the extra shots (two, four with extraMultishot) each hit a
--- different other enemy in range at the multi-shot damage, the ones nearest
--- the line of the main shot first. With fewer enemies in range, fewer
--- extra shots.
 function Archer_Troop:multishot(angle, target)
+  local angle1 = angle + MULTISHOT_ANGLE_OFFSET
+  local angle2 = angle - MULTISHOT_ANGLE_OFFSET
+
   local proc = Get_Static_Proc(self, 'multishot')
-  local damage_multi = proc and proc:get_damage_multi() or 1
-  local shots = Get_Static_Proc(self, 'extraMultishot') and 4 or 2
+  local damage_multi = proc:get_damage_multi()
 
-  local candidates = {}
-  local sensor = Circle(self.x, self.y, self.attack_sensor.rs)
-  for _, enemy in ipairs(self:get_objects_in_shape(sensor, main.current.enemies)) do
-    if enemy ~= target and Hitscan_Target_Valid(self, enemy) then
-      local d = math.atan2(enemy.y - self.y, enemy.x - self.x) - angle
-      local off = math.abs(math.atan2(math.sin(d), math.cos(d)))
-      table.insert(candidates, {enemy = enemy, off = off})
-    end
-  end
-  table.sort(candidates, function(a, b) return a.off < b.off end)
+  self:instant_attack_at_angle(angle1, damage_multi)
+  self:instant_attack_at_angle(angle2, damage_multi)
+  
+  if Get_Static_Proc(self, 'extraMultishot') then
+    local angle3 = angle + MULTISHOT_ANGLE_OFFSET / 2
+    local angle4 = angle - MULTISHOT_ANGLE_OFFSET / 2
 
-  for i = 1, math.min(shots, #candidates) do
-    self:instant_attack(candidates[i].enemy, damage_multi)
+    self:instant_attack_at_angle(angle3, damage_multi)
+    self:instant_attack_at_angle(angle4, damage_multi)
   end
 end
 

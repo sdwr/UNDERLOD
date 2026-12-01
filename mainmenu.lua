@@ -117,11 +117,17 @@ function MainMenu:on_enter(from)
         -- again from its first wave with the same tree; one not started yet
         -- is back on the level list, selected, with its tree.
         local pr = type(run.prestige_run) == 'table' and run.prestige_run or nil
+        -- a run saved under the ten-level layout names a level that is now
+        -- another one: it is dropped, and the level list opens
+        if pr and not Prestige.run_current(pr) then pr = nil end
+        -- Taken up first: a run saved under an older tree loses the nodes
+        -- that are gone, gets their points back and is no longer started,
+        -- so it opens on the level list to spend them.
+        if pr and pr.level then Prestige.resume(pr) end
         if run.level and run.units and #run.units > 0 and pr and pr.started then
           main:add(WorldManager'world_manager')
           main:go_to('world_manager', run)
         else
-          if pr and pr.level then Prestige.resume(pr) end
           Go_To_Level_List()
         end
       end, text = Text({{text = '[wavy, ' .. tostring(state.dark_transitions and 'fg' or 'bg') .. ']starting...', font = pixul_font, alignment = 'center'}}, global_text_tags)}

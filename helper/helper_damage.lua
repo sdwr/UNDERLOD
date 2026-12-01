@@ -55,6 +55,12 @@ function Helper.Damage:apply_hit(unit, damage, from, damageType, playHitEffects,
     end
   end
   
+  -- The prestige tree's hit rules (Focus's marks, Giant slayer, Curse):
+  -- only for a troop that holds one of them (Prestige.troop_rules)
+  if from and from.party_hit_rules and unit.isEnemy then
+    damage = Prestige.party_hit(unit, damage, from, isPrimary, Helper.Time.time)
+  end
+
   -- Calculate final damage
   local actual_damage = Helper.Damage:calculate_final_damage(unit, damage, damageType)
   
@@ -147,7 +153,7 @@ end
 function Helper.Damage:apply_knockback(unit, from)
   if unit and from then
     --dont knockback special enemies or bosses
-    if unit.class == 'special_enemy' or unit.class == 'boss' then
+    if unit.class == 'special_enemy' or unit.class == 'miniboss' or unit.class == 'boss' then
       return
     end
     

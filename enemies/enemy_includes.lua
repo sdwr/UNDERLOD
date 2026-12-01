@@ -50,6 +50,9 @@ require 'enemies/regular/linker'
 require 'enemies/regular/dart'
 
 require 'enemies/miniboss/bigstomper'
+require 'enemies/miniboss/variant'
+require 'enemies/miniboss/great_mortar'
+require 'enemies/miniboss/great_pulse_walker'
 
 require 'enemies/static/dragonegg'
 

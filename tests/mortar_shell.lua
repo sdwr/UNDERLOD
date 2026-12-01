@@ -14,6 +14,8 @@ local serial = 0
 random = {
   uid = function() serial = serial + 1; return serial end,
   float = function(_, lo, hi) return (lo + hi) / 2 end,
+  -- the mortar's volley size: the test sets what is rolled
+  int = function(_, lo, hi) return math.max(lo, math.min(hi, rolled_int or hi)) end,
 }
 dofile('engine/game/trigger.lua')
 local spawned = {}
@@ -170,3 +172,128 @@ assert(interrupted.dead and #spawned == before, 'boss death must stop future wav
 for i = 1, 91 do live_rock:update(0.01) end
 assert(live_rock.visual_phase == 'impact', 'airborne avalanche rocks must land')
 print('Stompy checks passed: fixed pattern, avalanche priority, full 48-rock cast, recovery, death handling.')
+
+-- The mortar enemy lobs its volley as 'round' shells: three, from the
+-- muzzle facing each landing spot, each landing as its warning completes
+-- and hitting once; never the flat Stomp. Stompy's rocks keep their look.
+do
+  MORTAR_SHOTS, MORTAR_SHOT_INTERVAL, MORTAR_TARGET_OFFSET = nil, nil, nil
+  enemy_attack_cooldowns.mortar = 6.5
+  local mortar_hits = 0
+  local troop = {x = 300, y = 135, color = fg[0], slow = function() end,
+    hit = function(_, damage) assert(damage == 20); mortar_hits = mortar_hits + 1 end}
+  Helper.Target.get_random_enemy = function() return troop end
+  Helper.Target.get_closest_enemy = function() return troop end
+  local rings = 0
+  -- (Stomp's own hit marker on a troop is a 6 px circle; the round's ring is its own)
+  HitCircle = function(args) if args.rs == MORTAR_SHELL_STYLES.round.ring then rings = rings + 1 end end
+  main.current.main.get_objects_in_shape = function(_, shape)
+    if math.distance(shape.x, shape.y, troop.x, troop.y) <= shape.rs then return {troop} end
+    return {}
+  end
+  dofile('enemies/regular/mortar.lua')
+  local m = {x = 100, y = 135, r = math.pi, dmg = 20, level = 1, t = Trigger()}
+  for k, v in pairs(enemy_to_class.mortar) do m[k] = v end
+  m:init_enemy()
+  assert(m.knockback_immune and MORTAR_SHOTS[1] == 1 and MORTAR_SHOTS[2] == 3 and MORTAR_SHOT_INTERVAL == 1.2 and MORTAR_TARGET_OFFSET == 35)
+  -- a volley is one, two or three shells, rolled each time
+  do
+    local real_spell = Mortar_Spell
+    local asked = {}
+    Mortar_Spell = function(args) asked[#asked + 1] = args.num_shots end
+    for _, n in ipairs({1, 2, 3}) do rolled_int = n; m:fire_volley() end
+    rolled_int = 0; m:fire_volley()
+    rolled_int = 9; m:fire_volley()
+    Mortar_Spell = real_spell
+    rolled_int = 3
+    assert(asked[1] == 1 and asked[2] == 2 and asked[3] == 3 and asked[4] == 1 and asked[5] == 3, 'one to three shells a volley, never fewer or more')
+  end
+  local first = #spawned
+  m.t:update(6.5 * 0.5 + 0.001)
+  local volley = spawned[#spawned]
+  assert(volley:is(Mortar_Spell) and volley.shell_style == 'round' and volley.spell_duration == 0, 'a volley of rounds, no channel')
+  local shells = {}
+  for _ = 1, 800 do
+    if not volley.dead then volley:update(0.01) end
+    for i = first + 1, #spawned do
+      local o = spawned[i]
+      if o:is(Stomp) and not o.counted then
+        o.counted = true
+        assert(o:is(MortarShell), 'the mortar never uses the flat Stomp')
+        shells[#shells + 1] = {shell = o, born = Helper.Time.time}
+      end
+    end
+    for _, s in ipairs(shells) do if not s.shell.dead then s.shell:update(0.01) end end
+    Helper.Time.time = Helper.Time.time + 0.01
+  end
+  assert(#shells == 3, 'three shells in a volley that rolls three: ' .. #shells)
+  for i, s in ipairs(shells) do
+    local shell = s.shell
+    assert(shell.shell_style == 'round' and shell.style == MORTAR_SHELL_STYLES.round and shell.chargeTime == MORTAR_SHELL_STYLES.round.flight and shell.chargeTime == 2.4)
+    assert(shell.shell_color.r == orange[0].r and shell.round_dark.r < shell.shell_color.r and shell.round_core.g >= shell.shell_color.g, 'in the mortar\'s colour, a dark body and a bright core')
+    assert(shell.sound_volume == 0.25 and shell.impact_pitch == 1.6, 'lighter sounds than the boss\'s')
+    -- from the muzzle, 12 px from the body toward its own landing spot
+    local a = math.atan2(shell.y - 135, shell.x - 100)
+    assert(math.abs(shell.source_x - (100 + 12 * math.cos(a))) < 1e-6 and math.abs(shell.source_y - (135 + 12 * math.sin(a))) < 1e-6, 'muzzle faces its landing spot')
+    assert(math.abs(shell.x - 300) <= 35 and math.abs(shell.y - 135) <= 35, 'lands within 35 px of the troop')
+    assert(shell.dead and shell.visual_phase == 'impact', 'landed and gone')
+    if i > 1 then assert(math.abs(s.born - shells[i - 1].born - 1.2) < 0.02, 'staggered 1.2 s apart') end
+  end
+  assert(mortar_hits == 3 and rings == 3, 'each lands once, with its ring: ' .. mortar_hits)
+  -- a shell lands when its warning completes, not before
+  local shell = MortarShell{group = main.current.main, unit = m, team = 'enemy', x = 300, y = 135, shell_style = 'round',
+    shell_color = orange[0], source_x = 112, source_y = 135, rs = 25, chargeTime = 1.5, damage = 20}
+  mortar_hits = 0
+  assert(shell.chargeTime == 2.4, 'a round flies for its own 2.4 s, whatever the caller gave')
+  -- the landing circle is hidden for the first 55% of the flight, then fills from empty
+  local circles = {}
+  local real_graphics = graphics
+  graphics = {push = function() end, pop = function() end, circle = function() end}
+  local real_draw_ground = Stomp.draw_ground
+  Stomp.draw_ground = function(self) circles[#circles + 1] = self.currentTime / self.chargeTime end
+  shell:draw_ground()
+  assert(#circles == 0, 'no landing circle at launch')
+  for _ = 1, 130 do shell:update(0.01) end
+  shell:draw_ground()
+  assert(#circles == 0, 'nor at 1.3 s, 54% of the way')
+  for _ = 1, 5 do shell:update(0.01) end
+  shell:draw_ground()
+  assert(#circles == 1 and circles[1] >= 0 and circles[1] < 0.05, 'it shows from 1.32 s, starting empty: ' .. tostring(circles[1]))
+  assert(math.abs(shell.currentTime - 1.35) < 1e-6 and shell.chargeTime == 2.4, 'and the flight\'s own clock is left alone')
+  for _ = 1, 104 do shell:update(0.01) end
+  shell:draw_ground()
+  assert(#circles == 2 and circles[2] > 0.95 and circles[2] <= 1, 'and is full as the round lands: ' .. tostring(circles[2]))
+  Stomp.draw_ground = real_draw_ground
+  local x, y, height = shell:flight_position()
+  assert(shell.visual_phase == 'charging' and mortar_hits == 0 and height > 0, 'in the air until the warning ends')
+  for _ = 1, 2 do shell:update(0.01) end
+  assert(shell.visual_phase == 'impact' and mortar_hits == 1, 'then it lands')
+  -- a rock's circle shows from launch, as before
+  local rock_circles = 0
+  Stomp.draw_ground = function() rock_circles = rock_circles + 1 end
+  MortarShell{group = main.current.main, unit = m, team = 'enemy', x = 300, y = 135, shell_style = 'rock',
+    source_x = 112, source_y = 135, rs = 25, chargeTime = 0.9, damage = 20}:draw_ground()
+  Stomp.draw_ground = real_draw_ground
+  graphics = real_graphics
+  assert(rock_circles == 1, 'a rock keeps its circle for the whole flight')
+  -- the mortar dies mid-flight: what is in the air lands, nothing more is fired
+  mortar_hits = 0
+  local before = #spawned
+  m.dead = false
+  m:fire_volley()
+  local v2 = spawned[#spawned]
+  v2:update(0.25)
+  local airborne = spawned[#spawned]
+  assert(airborne:is(MortarShell) and #spawned == before + 2)
+  m.dead = true
+  v2:update(5)
+  assert(v2.dead and #spawned == before + 2, 'a dead mortar fires no more shells')
+  for _ = 1, 300 do airborne:update(0.01) end
+  assert(mortar_hits == 1, 'the shell already in the air still lands')
+  -- Stompy's style is untouched: no style entry, its boulder look
+  assert(MORTAR_SHELL_STYLES.rock == nil)
+  local rock = MortarShell{group = main.current.main, unit = m, team = 'enemy', x = 300, y = 135, shell_style = 'rock',
+    source_x = 112, source_y = 135, rs = 25, chargeTime = 1.5, damage = 20}
+  assert(rock.style == nil and rock.rock_size and rock.sound_volume == 0.5 and rock.impact_pitch == nil, 'a rock is a rock')
+end
+print('Mortar enemy checks passed: three lobbed rounds from the muzzle, warning-timed landings, single hits, rounds style, caster death, rocks unchanged.')
