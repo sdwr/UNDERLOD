@@ -112,6 +112,9 @@ PRESTIGE_NODE_PRICE = 1
 PRESTIGE_WAVE_HP = 1
 PRESTIGE_WAVE_HP_GROWTH = 1
 PRESTIGE_BOSS_LEVEL_HP = 1.5
+-- What a boss summons on its level (Stompy's hunter swarmers, the Dragon's)
+-- has this times its authored hp: the boss's 1.5 is the boss's alone.
+PRESTIGE_BOSS_SUMMON_HP = 1
 -- Enemy damage, times the authored curve.
 PRESTIGE_ENEMY_DAMAGE = 1.3
 -- Cores the party must pick up to end a wave: this many on the first wave,
@@ -1189,6 +1192,13 @@ function Prestige.hp_mult(level, wave)
   return PRESTIGE_WAVE_HP * PRESTIGE_WAVE_HP_GROWTH ^ (wave - 1)
 end
 
+-- for everything that is not a boss: on a boss level, what the boss summons
+function Prestige.enemy_hp_mult(level, wave)
+  local l = level or Prestige.level
+  if not (Prestige.debug and not level) and not Prestige.is_debug(l) and Prestige.is_boss(l) then return PRESTIGE_BOSS_SUMMON_HP end
+  return Prestige.hp_mult(level, wave)
+end
+
 function Prestige.dmg_mult(level, wave)
   if Prestige.debug and not level then return 1 end
   if Prestige.is_debug(level or Prestige.level) then return 1 end
@@ -1554,7 +1564,7 @@ function Prestige.install_scaling()
   Prestige.scaling_installed = true
   -- the authored curve, unscaled
   Prestige.authored_hp_fn = SCALED_ENEMY_HP
-  wrap('SCALED_ENEMY_HP', function() return Prestige.hp_mult() end)
+  wrap('SCALED_ENEMY_HP', function() return Prestige.enemy_hp_mult() end)
   wrap('SCALED_BOSS_HP', function() return Prestige.hp_mult() end)
   wrap('SCALED_ENEMY_DAMAGE', function() return Prestige.dmg_mult() end)
   wrap('SCALED_BOSS_DAMAGE', function() return Prestige.dmg_mult() end)

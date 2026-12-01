@@ -675,6 +675,8 @@ Prestige.set_position(4, 3)
 check(math.abs(SCALED_ENEMY_HP(4, 100) - Prestige.authored_hp_fn(4, 100) * PRESTIGE_WAVE_HP * PRESTIGE_WAVE_HP_GROWTH^2) < 1e-6, 'the authored curve is kept under it')
 check(Prestige.hp_mult(7, 1) == Prestige.hp_mult(1, 1) and Prestige.hp_mult(9, 5) == Prestige.hp_mult(2, 5), 'nothing more from level to level')
 check(Prestige.hp_mult(10, 1) == 1.5 and Prestige.hp_mult(20, 3) == 1.5 and PRESTIGE_BOSS_LEVEL_HP == 1.5, 'a boss level: 1.5')
+check(Prestige.enemy_hp_mult(10, 1) == 1 and Prestige.enemy_hp_mult(20, 1) == 1 and PRESTIGE_BOSS_SUMMON_HP == 1 and Prestige.enemy_hp_mult(3, 2) == Prestige.hp_mult(3, 2), 'but what a boss summons has its authored hp: the 1.5 is the boss\'s alone')
+check(enemy_type_to_stats == nil or enemy_type_to_stats.hunter_swarmer == nil or enemy_type_to_stats.hunter_swarmer.hp == 1, 'and a hunter swarmer has a swarmer\'s hp')
 check(Prestige.hp_mult(6, 1) == 1 and Prestige.hp_mult(16, 1) == 1, 'levels 6 and 16 are ordinary now')
 check(math.abs(PRESTIGE_FIXED_DAMAGE - 0.8) < 1e-9, 'fixed damage follows the first wave\'s hp: 4 at 5, 0.8 at 1')
 

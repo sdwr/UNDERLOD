@@ -695,7 +695,10 @@ enemy_type_to_stats = {
       mvspd = SWARMER_SPEED / REGULAR_ENEMY_MS,
       base_def = SC2.zergling.armor,
     },
-    ['hunter_swarmer'] = { dmg = 0.6, hp = 1.4, mvspd = 1.1 },
+    -- hp 1 (it was 1.4): on Stompy's level a hunter has 35 x 1.2 = 42 hp,
+    -- three arrows, as a swarmer there would (it had 88: 1.4, and the boss
+    -- level's 1.5 on top)
+    ['hunter_swarmer'] = { dmg = 0.6, hp = 1, mvspd = 1.1 },
     -- Tank: slow, chunky body. No attacks, just contact pressure. hp=0.4
     -- on special_enemy base (280) = 112 HP at L1, ~220 at L7 with
     -- level/post-boss scaling - a soak target you have to commit damage to.
