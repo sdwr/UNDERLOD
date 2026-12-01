@@ -37,8 +37,13 @@ function DrawAnimations.draw_specific_animation(unit, anim_set, x, y, r, scale_x
   local screen_scale = sx
 
   local outline_thickness = 2 / sx
+  -- inside a full-res draw (vfx/vfx.lua Full_Res): drawn now in world units
+  -- under the camera-aware transform; in its shadow pass, not at all
+  local fr = VFX and VFX.full_res_mode and VFX.full_res_mode()
+  if fr == 'shadow' then return true end
+  if fr == 'full' then screen_x, screen_y, screen_scale = x, y, 1 end
 
-  table.insert(full_res_character_draws, function()
+  local drawFn = function()
       -- 1. SET UP THE SHADER
       hit_effect_shader:set()
 
@@ -70,7 +75,8 @@ function DrawAnimations.draw_specific_animation(unit, anim_set, x, y, r, scale_x
 
       -- 3. UNSET THE SHADER
       hit_effect_shader:unset()
-  end)
+  end
+  if fr == 'full' then drawFn() else table.insert(full_res_character_draws, drawFn) end
   return true -- Indicate success
 end
 
@@ -89,8 +95,13 @@ function DrawAnimations.draw_sprite_outline(unit, anim_set, x, y, r, scale_x, sc
   local frame_center_x, frame_center_y = frame_width / 2, frame_height / 2
   local screen_x, screen_y = world_to_screen(x, y)
   local screen_scale = sx
+  -- inside a full-res draw (vfx/vfx.lua Full_Res): drawn now in world units
+  -- under the camera-aware transform; in its shadow pass, not at all
+  local fr = VFX and VFX.full_res_mode and VFX.full_res_mode()
+  if fr == 'shadow' then return true end
+  if fr == 'full' then screen_x, screen_y, screen_scale = x, y, 1 end
 
-  table.insert(full_res_character_draws, function()
+  local drawFn = function()
     hit_effect_shader:set()
 
     hit_effect_shader:send("use_outline", true)
@@ -109,7 +120,8 @@ function DrawAnimations.draw_sprite_outline(unit, anim_set, x, y, r, scale_x, sc
 
     love.graphics.setColor(1, 1, 1, 1)
     hit_effect_shader:unset()
-  end)
+  end
+  if fr == 'full' then drawFn() else table.insert(full_res_character_draws, drawFn) end
   return true
 end
 

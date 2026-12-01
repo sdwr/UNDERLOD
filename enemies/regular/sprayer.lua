@@ -31,6 +31,7 @@ SPRAYER_SPEED = 65
 SPRAYER_RANGE = 300
 SPRAYER_SHOT_W, SPRAYER_SHOT_H = 8, 4
 SPRAYER_DAMAGE = 0.8   -- a projectile's damage, as a share of the sprayer's
+SPRAYER_SPIN = 0.8     -- radians a second its body turns
 
 -- A variant (the Great Sprayer, enemies/miniboss/great_sprayer.lua) sets
 -- these on itself before init_enemy: spray_interval, spray_count (shots a
@@ -101,17 +102,21 @@ end
 -- it comes up under can draw it rising.
 fns['draw_body'] = function(self, color, grow, line_width)
   local g = grow or 0
-  local x, y, r = self.x, self.y, 8 + g
-  local n = 2 * (r + 3)
-  graphics.rectangle(x, y, n, 3 + g, 0, 0, color, line_width)
-  graphics.rectangle(x, y, 3 + g, n, 0, 0, color, line_width)
+  local x, y, r = self.x, self.y, 11 + g
+  local n = 2 * (r + 4)
+  -- it turns as it sprays: SPRAYER_SPIN radians a second, by the game's
+  -- clock (so a paused game holds it still)
+  local now = (Helper and Helper.Time and Helper.Time.time) or 0
+  graphics.push(x, y, (now * SPRAYER_SPIN) % (2 * math.pi))
+  graphics.rectangle(x, y, n, 4 + g, 0, 0, color, line_width)
+  graphics.rectangle(x, y, 4 + g, n, 0, 0, color, line_width)
   graphics.circle(x, y, r, color, line_width)
+  graphics.pop()
 end
 
+-- always its own drawn body (draw_body, which turns), never a sprite
 fns['draw_enemy'] = function(self)
-  if not self:draw_animation() then
-    self:draw_fallback_animation()
-  end
+  self:draw_fallback_animation()
 end
 
 enemy_to_class['sprayer'] = fns

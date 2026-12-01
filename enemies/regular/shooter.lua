@@ -101,6 +101,8 @@ end
 
 
 function EnemyProjectile:draw()
+  -- drawn at window resolution when on (vfx/vfx.lua Full_Res)
+  if Full_Res and Full_Res(self, 'draw', 'full_res_projectiles') then return end
   -- the sprayer's shots: outlined, with a short trail (vfx/vfx.lua)
   if self.source == 'sprayer' and VFX and VFX.draw_spray_shot and VFX.draw_spray_shot(self) then return end
   graphics.push(self.x, self.y, self.r)

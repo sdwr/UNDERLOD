@@ -123,20 +123,87 @@ end
 check(enemy_type_to_stats.dart.base_def == 0 and enemy_type_to_stats.mortar.hp == 1.4 and enemy_type_to_stats.laser.hp == 1.4, 'their stats')
 check(enemy_attack_cooldowns.mortar == 6.5 and enemy_attack_cooldowns.spawner == 5, 'and cadences')
 
--- place 1 is chasing packs and a tank; place 2 loose swarmers and a tank
+-- place 1 is loose swarmers, small archers and a tank; place 2 loose
+-- swarmers and the pulsar (a slot: one alive at a time); place 3 chasing
+-- packs and small archers
 do
+  local function slots(cfg)
+    local n = 0
+    for _ in pairs(cfg.spawn_director.setpoints) do n = n + 1 end
+    return n
+  end
   local cfg = LEVEL_SPAWN_POOLS[1]
-  local n = 0
-  for _ in pairs(cfg.spawn_director.setpoints) do n = n + 1 end
-  local c = cfg.spawn_director.crossing
-  check(n == 1 and cfg.spawn_director.setpoints.tank == 1 and not cfg.specials and c and c.mode == 'chase'
-    and not c.reenter and not c.size and not c.speed, 'place 1: chasing packs of the default size and pace, and a tank')
+  local sp = cfg.spawn_director.setpoints
+  check(slots(cfg) == 3 and sp.swarmer == 12 and sp.small_archer == 1.6 and sp.tank == 1 and not cfg.specials and not cfg.spawn_director.crossing,
+    'place 1: swarmers, small archers and a tank')
+  -- what is alive: 4, 5, 5 swarmers; 1, 1, 2 small archers; 1, 1, 2 tanks
+  local want = {{4, 1, 1}, {5, 1, 1}, {5, 2, 2}}
+  for wave = 1, 3 do
+    local s = Prestige.wave_scale(1, wave)
+    local got = {Prestige.swarm_cap(sp.swarmer, s), Prestige.wave_slot_cap(1, wave, sp.small_archer), Prestige.wave_slot_cap(1, wave, sp.tank)}
+    check(got[1] == want[wave][1] and got[2] == want[wave][2] and got[3] == want[wave][3], 'place 1 wave ' .. wave .. ': ' .. table.concat(got, ', '))
+  end
   cfg = LEVEL_SPAWN_POOLS[2]
-  n = 0
-  for _ in pairs(cfg.spawn_director.setpoints) do n = n + 1 end
-  check(n == 2 and cfg.spawn_director.setpoints.swarmer == 15 and cfg.spawn_director.setpoints.tank == 1
-    and not cfg.specials and not cfg.spawn_director.crossing, 'place 2: swarmers and a tank')
+  sp = cfg.spawn_director.setpoints
+  check(slots(cfg) == 3 and sp.swarmer == 15 and sp.pulsar == 1 and sp.tank == 1 and not cfg.specials and not cfg.spawn_director.crossing, 'place 2: swarmers, the pulsar and a tank')
+  for wave = 1, 3 do
+    local want_n = wave == 3 and 2 or 1
+    check(Prestige.wave_slot_cap(2, wave, sp.pulsar) == want_n and Prestige.wave_slot_cap(2, wave, sp.tank) == want_n, 'place 2 wave ' .. wave .. ': ' .. want_n .. ' pulsar(s) and tank(s): 1, 1, 2')
+  end
+  cfg = LEVEL_SPAWN_POOLS[3]
+  local c = cfg.spawn_director.crossing
+  check(slots(cfg) == 2 and cfg.spawn_director.setpoints.small_archer == 1.6 and cfg.spawn_director.setpoints.tank == 1 and not cfg.specials and c and c.mode == 'chase'
+    and not c.reenter and not c.size and not c.speed, 'place 3: chasing packs of the default size and pace, small archers and a tank')
 end
+
+-- the rule: every non-boss level sends at least three types on every wave
+-- that is not a miniboss wave, counted as Level_Type_Count counts (loose
+-- swarmers and packs one type), by what its setpoints and packs put on the
+-- field on that wave (a slot that floors to 0 alive does not count)
+for _, level in ipairs(PRESTIGE_LEVELS) do
+  if not Is_Boss_Level(level) then
+    local d = LEVEL_SPAWN_POOLS[level].spawn_director
+    check(Level_Type_Count(LEVEL_SPAWN_POOLS[level]) >= 3, 'level ' .. level .. ' names three types or more')
+    for wave = 1, Prestige.level_waves(level) do
+      if not Prestige.miniboss(level, wave) then
+        local s = Prestige.wave_scale(level, wave)
+        local n, swarm = 0, d.crossing ~= nil
+        for slot, sp in pairs(d.setpoints) do
+          if slot == 'swarmer' then swarm = swarm or Prestige.swarm_cap(sp, s) > 0
+          elseif Prestige.wave_slot_cap(level, wave, sp) >= 1 then n = n + 1 end
+        end
+        if swarm then n = n + 1 end
+        n = n + #(LEVEL_SPAWN_POOLS[level].specials or {})
+        check(n >= 3, 'level ' .. level .. ' wave ' .. wave .. ' has ' .. n .. ' types alive, three at least')
+      end
+    end
+  end
+end
+
+-- the last wave has more special enemies: on a level's last wave, when it
+-- is an ordinary one, every slot that is not the swarm has more alive than
+-- on wave 1 (Prestige.wave_slot_cap: one more at least), middle waves as
+-- the floor gives and never more than the last; not on a miniboss wave
+for _, level in ipairs(PRESTIGE_LEVELS) do
+  if not Is_Boss_Level(level) then
+    local last = Prestige.level_waves(level)
+    for slot, sp in pairs(LEVEL_SPAWN_POOLS[level].spawn_director.setpoints) do
+      if slot ~= 'swarmer' then
+        local first, top = Prestige.wave_slot_cap(level, 1, sp), Prestige.wave_slot_cap(level, last, sp)
+        if Prestige.miniboss(level, last) then
+          check(top == Prestige.slot_cap(sp, Prestige.wave_scale(level, last)), 'level ' .. level .. ': a miniboss wave keeps the plain floor')
+        else
+          check(top > first, 'level ' .. level .. ' ' .. slot .. ': ' .. first .. ' on wave 1, ' .. top .. ' on the last')
+        end
+        for wave = 2, last - 1 do
+          local mid = Prestige.wave_slot_cap(level, wave, sp)
+          check(mid == Prestige.slot_cap(sp, Prestige.wave_scale(level, wave)) and mid >= first and (Prestige.miniboss(level, last) or mid <= top), 'level ' .. level .. ' ' .. slot .. ' wave ' .. wave .. ': the floor, between the two')
+        end
+      end
+    end
+  end
+end
+check(Prestige.wave_slot_cap(10, 1, 1) == 1 and Prestige.wave_slot_cap(30, 1, 1) == 1, 'a boss level and the debug arena as the floor gives')
 
 -- introductions and combinations: what each level sends (Level_Uses), the
 -- first time each thing is sent, and LEVEL_INTRODUCES saying so
@@ -161,7 +228,7 @@ do
     table.sort(listed)
     check(table.concat(fresh, ',') == table.concat(listed, ','), 'level ' .. level .. ' brings ' .. table.concat(fresh, ',') .. ', and says ' .. table.concat(listed, ','))
     if INTRO[level] then
-      check(#fresh == (level == 1 and 2 or 1), 'introduction level ' .. level .. ' brings one new thing (level 1: its packs and the tank)')
+      check(#fresh == (level == 1 and 3 or 1), 'introduction level ' .. level .. ' brings one new thing (level 1: the swarmer, the small archer and the tank)')
       check(Prestige.level_kind(level) == 'intro' and #Prestige.level_new(level) == #fresh, 'and is shown as an introduction')
     elseif Is_Boss_Level(level) then
       check(Prestige.level_kind(level) == 'boss', 'level ' .. level .. ' is a boss level')
@@ -189,7 +256,9 @@ do
   for level in pairs(LEVEL_INTRODUCES) do
     for _, key in ipairs(LEVEL_INTRODUCES[level]) do check(key ~= 'crossing_pack', 'crossing packs are not introduced') end
   end
-  check(seen.small_archer == 3 and seen.laser == 4 and seen.mortar == 5, 'the small archer on 3, the laser on 4, the mortar on 5')
+  check(seen.swarmer == 1 and seen.small_archer == 1 and seen.tank == 1 and seen.pulsar == 2 and seen.swarmer_pack == 3 and seen.laser == 4 and seen.mortar == 5,
+    'the swarmer, small archer and tank on 1, the pulsar on 2, chasing packs on 3, the laser on 4, the mortar on 5')
+  check(table.concat(LEVEL_INTRODUCES[1], ',') == 'swarmer,small_archer,tank' and LEVEL_INTRODUCES[2][1] == 'pulsar', 'and LEVEL_INTRODUCES says so')
   -- the counting rule: loose swarmers and a pack are one type between them
   check(Level_Type_Count({spawn_director = {setpoints = {swarmer = 12, tank = 1}, crossing = {}}}) == 2
     and Level_Type_Count({spawn_director = {setpoints = {laser = 1}, crossing = {mode = 'chase'}}}) == 2
@@ -242,33 +311,35 @@ for _, level in ipairs(NON_BOSS) do
   local c = LEVEL_SPAWN_POOLS[level].spawn_director.crossing
   if c and c.mode ~= 'chase' then crossing = crossing + 1 end
 end
-check(with >= 2 and without >= 2 and crossing >= 2, 'levels with swarmers ' .. with .. ', without ' .. without .. ', with crossing packs ' .. crossing)
--- every level pairs 2 to 4 types (crossing packs count as one)
+-- (17 is the one level left with no swarm: every other level has three
+-- types or more, and a swarm or a pack is the gentlest third)
+check(with >= 2 and without >= 1 and crossing >= 2, 'levels with swarmers ' .. with .. ', without ' .. without .. ', with crossing packs ' .. crossing)
+-- every level names 3 to 4 types (crossing packs count as one)
 for _, level in ipairs(NON_BOSS) do
   local cfg = LEVEL_SPAWN_POOLS[level]
   local n = 0
   for slot in pairs(cfg.spawn_director.setpoints) do n = n + 1 end
   if cfg.spawn_director.crossing then n = n + 1 end
   n = n + #(cfg.specials or {})
-  check(n >= 2 and n <= 4, 'level ' .. level .. ' pairs ' .. n .. ' types')
+  check(n >= 3 and n <= 4, 'level ' .. level .. ' names ' .. n .. ' types')
 end
 
 -- the rosters the level list shows
 local ROSTERS = {
-  [1] = 'Tank,Swarmer pack',
-  [2] = 'Swarmer,Tank',
-  [3] = 'Swarmer,Small archer',
+  [1] = 'Swarmer,Tank,Small archer',
+  [2] = 'Swarmer,Tank,Pulsar',
+  [3] = 'Tank,Small archer,Swarmer pack',
   [4] = 'Swarmer,Tank,Laser',
-  [5] = 'Swarmer,Mortar',
+  [5] = 'Swarmer,Tank,Mortar',
   [6] = 'Small archer,Crossing pack,Mortar',
   [7] = 'Tank,Crossing pack,Laser',
   [8] = 'Swarmer pack,Laser,Mortar',
   [9] = 'Swarmer,Small archer,Laser,Mortar',
-  [11] = 'Swarmer,Splitter',
-  [12] = 'Swarmer,Dart',
-  [13] = 'Tank,Arcspread',
-  [14] = 'Tank,Roach',
-  [15] = 'Swarmer pack,Sprayer',
+  [11] = 'Swarmer,Tank,Splitter',
+  [12] = 'Swarmer,Tank,Dart',
+  [13] = 'Swarmer,Tank,Arcspread',
+  [14] = 'Swarmer,Tank,Roach',
+  [15] = 'Tank,Swarmer pack,Sprayer',
   [16] = 'Swarmer,Dart,Splitter',
   [17] = 'Tank,Roach,Sprayer',
   [18] = 'Crossing pack,Arcspread,Dart',
@@ -323,6 +394,20 @@ local function enemy_numbers(t, level)
 end
 check(enemy_numbers('swarmer', 1).cores == 1 and enemy_numbers('swarmer', 1).shots == 3, 'a swarmer: one core, three shots')
 check(enemy_numbers('tank', 1).cores == 5 and enemy_numbers('dart', 1).shots == 3 and enemy_numbers('dart', 1).cores == 5, 'a tank and a dart: five cores')
+-- level 1's enemies, and level 2's pulsar: 268.8 hp (280 x 0.5 x 1.92),
+-- twenty-one arrows through armour, ten cores, big to Giant slayer (five
+-- swarmers' hp, 175)
+check(enemy_numbers('small_archer', 1).hp == 56 and enemy_numbers('small_archer', 1).shots == 5 and enemy_numbers('small_archer', 1).cores == 5, 'a small archer: 56 hp, five arrows, five cores')
+check(math.abs(enemy_numbers('tank', 1).hp - 77) < 1e-9 and enemy_numbers('tank', 1).shots == 6, 'a tank: 77 hp, six arrows')
+do
+  local p = enemy_numbers('pulsar', 2)
+  check(math.abs(p.hp - 268.8) < 1e-9 and p.shots == 21 and p.cores == 10, 'the pulsar: 268.8 hp, 21 arrows, ten cores (' .. p.hp .. ', ' .. p.shots .. ', ' .. p.cores .. ')')
+  local was = {Prestige.level, Prestige.wave, Prestige.debug}
+  Prestige.set_position(2, 1)
+  check(p.hp >= Prestige.giant_hp and Prestige.giant_hp == 175, 'and big to Giant slayer (' .. Prestige.giant_hp .. ')')
+  Prestige.set_position(was[1], was[2], was[3])
+  check(enemy_attack_cooldowns.pulsar == 2.5 and enemy_cast_times.pulsar == 0.8, 'a volley every 2.5 s after a 0.8 s cast')
+end
 
 local report = {}
 -- the party's damage a second on a miniboss at the two miniboss levels,
@@ -412,7 +497,7 @@ for _, level in ipairs(NON_BOSS) do
       for slot, n in pairs(escort) do field[#field + 1] = {t = slot, n = n} end
     else
       for slot, sp in pairs(d.setpoints) do
-        field[#field + 1] = {t = slot, n = (slot == 'swarmer') and Prestige.swarm_cap(sp, s) or Prestige.slot_cap(sp, s)}
+        field[#field + 1] = {t = slot, n = (slot == 'swarmer') and Prestige.swarm_cap(sp, s) or Prestige.wave_slot_cap(level, wave, sp)}
       end
       if d.crossing then field[#field + 1] = {t = 'swarmer', n = Crossing_Cap(Crossing_Config(d.crossing), s), crossing = true} end
     end
@@ -431,7 +516,7 @@ for _, level in ipairs(NON_BOSS) do
     if not swarmers then
       check(cores >= PRESTIGE_WAVE_QUOTA / 4, 'level ' .. level .. ' wave ' .. wave .. ' holds ' .. cores .. ' cores')
       for slot, sp in pairs(d.setpoints) do
-        check(Prestige.slot_cap(sp, s) >= 1, 'level ' .. level .. ': ' .. slot .. ' refills')
+        check(Prestige.wave_slot_cap(level, wave, sp) >= 1, 'level ' .. level .. ': ' .. slot .. ' refills')
       end
     end
     -- a miniboss wave: the miniboss's kill, at 99 dps and with the level's
@@ -626,14 +711,14 @@ do
   check(Crossing_Pack_Size(5, 1) == 5 and Crossing_Pack_Size(5, 1.15) == 6 and Crossing_Pack_Size(7, 1.3225) == 9, 'pack sizes by the wave')
   check(Crossing_Pack_Size(12, 1.15) == 14 and Crossing_Pack_Size(8, 1.3225) == 11 and Crossing_Pack_Size(12, 1.3225) == 16, 'the default pack: 8-12, 9-14, 11-16')
   -- chasing packs never leave, so their cap is what bounds them: at most
-  -- 18, 20 and 23 pack members on place 1, and the largest pack still fits
-  local c1 = Crossing_Config(LEVEL_SPAWN_POOLS[1].spawn_director.crossing)
-  check(Crossing_Cap(c1, 1) == 18 and Crossing_Cap(c1, 1.15) == 20 and Crossing_Cap(c1, 1.3225) == 23, 'place 1: 18, 20, 23 pack members at most')
+  -- 18, 20 and 23 pack members on place 3, and the largest pack still fits
+  local c1 = Crossing_Config(LEVEL_SPAWN_POOLS[3].spawn_director.crossing)
+  check(Crossing_Cap(c1, 1) == 18 and Crossing_Cap(c1, 1.15) == 20 and Crossing_Cap(c1, 1.3225) == 23, 'place 3: 18, 20, 23 pack members at most')
   for wave = 1, 3 do
-    local s = Prestige.wave_scale(1, wave)
-    check(Crossing_Pack_Size(c1.size[2], s) <= Crossing_Cap(c1, s), 'place 1 wave ' .. wave .. ': the largest pack fits')
+    local s = Prestige.wave_scale(3, wave)
+    check(Crossing_Pack_Size(c1.size[2], s) <= Crossing_Cap(c1, s), 'place 3 wave ' .. wave .. ': the largest pack fits')
   end
-  check(c1.mode == 'chase' and c1.speed == 0.5 and c1.every == 9 and c1.separation == c1.chase_separation and c1.separation == 6, 'place 1 packs chase, slowly, a little further apart')
+  check(c1.mode == 'chase' and c1.speed == 0.5 and c1.every == 9 and c1.separation == c1.chase_separation and c1.separation == 6, 'place 3 packs chase, slowly, a little further apart')
   -- the mode: crossing by default; a member's flags
   check(Crossing_Config().mode == 'cross' and Crossing_Config().separation == 4 and Crossing_Config({mode = 'chase', separation = 5}).separation == 5, 'packs cross unless told to chase')
   local cross_args = Crossing_Member_Args({speed = 0.5, reenter = true})
@@ -648,7 +733,7 @@ do
   for _, level in ipairs({6, 7, 18}) do
     check(Crossing_Config(LEVEL_SPAWN_POOLS[level].spawn_director.crossing).mode == 'cross', 'place ' .. level .. ' crosses')
   end
-  for _, level in ipairs({1, 8, 15}) do
+  for _, level in ipairs({3, 8, 15}) do
     check(Crossing_Config(LEVEL_SPAWN_POOLS[level].spawn_director.crossing).mode == 'chase', 'place ' .. level .. ' chases')
   end
   for _, level in ipairs({7, 18}) do
@@ -875,7 +960,13 @@ do
     local real_circle, real_line = graphics.circle, graphics.rectangle
     graphics.circle = function(x, y, r, col) assert(type(x) == 'number' and type(r) == 'number'); drawn = drawn + 1 end
     graphics.rectangle = function(x, y, w, h, rx, ry, col, lw) assert(type(w) == 'number' and type(h) == 'number'); drawn = drawn + 1 end
+    -- it turns: a push by an angle round its own middle, and a pop
+    local real_push, real_pop, depth, turns = graphics.push, graphics.pop, 0, 0
+    graphics.push = function(x, y, r) assert(x == 50 and y == 60 and type(r) == 'number' and r >= 0 and r < 2 * math.pi); depth = depth + 1; turns = turns + 1 end
+    graphics.pop = function() depth = depth - 1 end
     enemy_to_class.sprayer.draw_body({x = 50, y = 60}, c)
+    check(turns == 1 and depth == 0 and SPRAYER_SPIN > 0, 'the sprayer\'s body turns, and leaves the transform as it found it')
+    graphics.push, graphics.pop = function() end, function() end
     enemy_to_class.sprayer.draw_body({x = 50, y = 60}, c, 2, 1)
     check(drawn == 6, 'its body draws from x and y alone (a marker can rise it)')
     graphics.circle, graphics.rectangle = real_circle, real_line
@@ -1019,10 +1110,9 @@ do
     Line = function(...) return {...} end
     local arena = {spawn_epoch = 4}
     main.current.current_arena = arena
-    main.current.main = {get_objects_in_shape = function(_, shape, classes, exclude)
-      for _, t in ipairs(exclude or {}) do if t == troop then return {} end end
-      return {troop}
-    end}
+    main.current.main = {get_objects_by_classes = function() return {troop} end}
+    friendly_classes = {}
+    table.contains = table.contains or function(t, v) for i, u in ipairs(t) do if u == v then return i end end end
     main.current.effects = {}
     dot1 = {play = function() end}
     white = {[0] = {clone = function(self) return self end}}
@@ -1038,6 +1128,21 @@ do
     check(math.abs(made[1].angle - (2 * math.pi * 0.37 + math.pi / 2)) < 1e-9, 'from a random start angle, a quarter-turn apart')
     check(made[1].targets_hit == made[2].targets_hit and made[1].targets_hit ~= made[3].targets_hit, 'the two arcs of a band share their hits')
     check(made[1].speed == 40 and made[1].duration == 10 and made[1].damage == 26 and made[1].grow, 'growing at 40 px/s for 10 s, 26 a hit')
+    -- hits are by the drawn curve, not the straight line between its ends
+    do
+      local arc = setmetatable({x = 0, y = 0, radius = 200, angle = 0, width = math.pi / 4}, {__index = real_arc})
+      local mid = math.pi / 8
+      check(arc:touches(200 * math.cos(mid), 200 * math.sin(mid), 5), 'a troop on the middle of the curve is hit')
+      check(not arc:touches(185 * math.cos(mid), 185 * math.sin(mid), 5), 'one 15 px inside it, where the straight line was, is not')
+      check(not arc:touches(215 * math.cos(mid), 215 * math.sin(mid), 5), 'nor one 15 px outside')
+      check(arc:touches(200, -3, 5) and arc:touches(200 * math.cos(math.pi / 4 + 0.02), 200 * math.sin(math.pi / 4 + 0.02), 5), 'a body overlapping either end is hit')
+      check(not arc:touches(200 * math.cos(-0.3), 200 * math.sin(-0.3), 5) and not arc:touches(-200, 0, 5), 'and nothing outside its sweep')
+    end
+    -- the troop stands on the first band's leading arc
+    troop.x = made[1].x + math.cos(made[1].angle + made[1].width / 2) * (made[1].radius + 4)
+    troop.y = made[1].y + math.sin(made[1].angle + made[1].width / 2) * (made[1].radius + 4)
+    made[3]:update(0.1)
+    check(#hits_by == 0 and not made[3].in_death_flash, 'another band, pointing elsewhere, passes it by')
     made[1]:update(0.1)
     made[2]:update(0.1)
     check(#hits_by == 1 and hits_by[1] == 26, 'a band hits a troop once: ' .. #hits_by)

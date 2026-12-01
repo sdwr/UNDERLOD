@@ -167,6 +167,15 @@ PRESTIGE_SWARM_SPAWN_GAP = 0.5
 -- floor(setpoint * the wave's scale) alive.
 -- No more than this many enemies alive at once.
 PRESTIGE_MAX_ALIVE = 70
+-- A wave's specials (every slot but the swarm, at their caps for the wave)
+-- do not all come up at its start: at most `early` of them on levels 1 to
+-- `from` - 1, `late` from level `from` on (Prestige.special_opening), the
+-- rest PRESTIGE_SPECIAL_BATCH at a time every PRESTIGE_SPECIAL_STAGGER
+-- seconds after (Prestige.special_released), spread over the types
+-- (SpawnManager:special_plan). Refills after a death are not held back.
+PRESTIGE_SPECIAL_OPENING = {early = 3, late = 4, from = 11}
+PRESTIGE_SPECIAL_STAGGER = 3
+PRESTIGE_SPECIAL_BATCH = 2
 -- Special enemies (tanks, the small archer, the pulsar and the rest) have
 -- this share of the hp they would otherwise have.
 PRESTIGE_SPECIAL_HP = 0.5
@@ -1247,6 +1256,50 @@ end
 function Prestige.slot_cap(setpoint, scale)
   local n = math.floor((setpoint or 0) * (scale or 1) + 1e-9)
   return math.min(PRESTIGE_MAX_ALIVE, n)
+end
+
+-- How many specials a wave of a level sends at its start (the rest are
+-- staggered): PRESTIGE_SPECIAL_OPENING by the level's place.
+function Prestige.special_opening(level)
+  local i = Prestige.level_index(level) or 1
+  local O = PRESTIGE_SPECIAL_OPENING
+  return i >= O.from and O.late or O.early
+end
+
+-- How many of a wave's total specials are released t seconds after the
+-- opening: the opening, then PRESTIGE_SPECIAL_BATCH more every
+-- PRESTIGE_SPECIAL_STAGGER seconds, up to the total.
+function Prestige.special_released(level, total, t)
+  local opening = Prestige.special_opening(level)
+  if total <= opening then return total end
+  local batches = math.max(0, math.floor((t or 0) / PRESTIGE_SPECIAL_STAGGER + 1e-9))
+  return math.min(total, opening + PRESTIGE_SPECIAL_BATCH * batches)
+end
+
+-- Seconds after the opening until a wave's total specials are all released.
+function Prestige.special_full_time(level, total)
+  local over = total - Prestige.special_opening(level)
+  if over <= 0 then return 0 end
+  return PRESTIGE_SPECIAL_STAGGER * math.ceil(over / PRESTIGE_SPECIAL_BATCH)
+end
+
+-- How many of one of the director's other slots may be alive on a wave of a
+-- level: the plain floor (Prestige.slot_cap at the wave's scale), except on
+-- a level's last wave when it is an ordinary one (not a miniboss wave, a
+-- boss level or the debug arena): there every slot has at least one more
+-- than on wave 1, so the last wave always has more special enemies
+-- (max(floor(setpoint x its scale), wave 1's + 1)). scale, if given, is
+-- used in place of the wave's (the spawn manager passes its own).
+function Prestige.wave_slot_cap(level, wave, setpoint, scale)
+  scale = scale or Prestige.wave_scale(level, wave)
+  local n = Prestige.slot_cap(setpoint, scale)
+  if not level or not setpoint or setpoint <= 0 then return n end
+  if Prestige.is_boss(level) or Prestige.is_debug(level) then return n end
+  local waves = Prestige.level_waves(level)
+  wave = math.max(1, math.min(waves, wave or 1))
+  if waves < 2 or wave ~= waves or Prestige.miniboss(level, wave) then return n end
+  local first = Prestige.slot_cap(setpoint, Prestige.wave_scale(level, 1))
+  return math.min(PRESTIGE_MAX_ALIVE, math.max(n, first + 1))
 end
 
 -- How many cores an enemy drops: what its class drops, or more for a big

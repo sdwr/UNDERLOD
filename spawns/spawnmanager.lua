@@ -657,6 +657,7 @@ function SpawnManager:init(arena)
       self.miniboss = Prestige.miniboss(arena.level, Prestige.wave)
       self.core_quota = Prestige.wave_quota(arena.level, Prestige.wave)
       self.wave_scale = Prestige.wave_scale(arena.level, Prestige.wave)
+      self.wave_number = Prestige.wave
       arena.wave_cores = 0
     end
 
@@ -676,14 +677,68 @@ function SpawnManager:level_progress()
 end
 
 -- how many of a director slot other than the swarm may be alive: its
--- setpoint, scaled by the wave in a wave
+-- setpoint, scaled by the wave in a wave, and one more than wave 1's on a
+-- level's last ordinary wave (Prestige.wave_slot_cap)
 function SpawnManager:slot_cap(slot)
   local d = self.spawn_director
   local sp = (d and d.setpoints[slot]) or 1
   if not self.wave_mode then return sp end
   -- a miniboss's escort: the number written
   if self.escort then return math.min(PRESTIGE_MAX_ALIVE, math.floor(sp)) end
-  return Prestige.slot_cap(sp, self.wave_scale)
+  return Prestige.wave_slot_cap(self.arena.level, self.wave_number, sp, self.wave_scale)
+end
+
+-- The order a wave's specials are released in, when there are more than its
+-- opening (Prestige.special_opening): a list of slot names, one per enemy,
+-- round-robin over the slots (the level's introduced types first, then by
+-- name) until each is at its cap, so the opening and each batch after are
+-- spread over the types. nil when nothing is staggered: three (or four)
+-- specials or fewer, a miniboss wave's escort, outside the campaign's waves.
+function SpawnManager:special_plan()
+  if self.special_plan_built then return self.special_plan_list end
+  self.special_plan_built = true
+  local d = self.spawn_director
+  if not self.wave_mode or self.escort or self.miniboss or not d then return nil end
+  local level = self.arena.level
+  local intro = {}
+  for _, t in ipairs((LEVEL_INTRODUCES and LEVEL_INTRODUCES[level]) or {}) do intro[t] = true end
+  local slots, left, total = {}, {}, 0
+  for slot in pairs(d.setpoints) do
+    if slot ~= 'swarmer' then
+      local cap = self:slot_cap(slot)
+      if cap > 0 then slots[#slots + 1] = slot; left[slot] = cap; total = total + cap end
+    end
+  end
+  table.sort(slots, function(a, b)
+    if (intro[a] or false) ~= (intro[b] or false) then return intro[a] == true end
+    return a < b
+  end)
+  self.special_total = total
+  if total <= Prestige.special_opening(level) then return nil end
+  local plan = {}
+  while #plan < total do
+    for _, slot in ipairs(slots) do
+      if left[slot] > 0 then plan[#plan + 1] = slot; left[slot] = left[slot] - 1 end
+    end
+  end
+  self.special_plan_list = plan
+  return plan
+end
+
+-- How many of a slot the director may have alive or on their way now: its
+-- cap, or while a wave's specials are being staggered, its share of those
+-- released so far (Prestige.special_released, counted from the end of the
+-- opening grace). A death below that share is refilled at once; what is not
+-- released yet is not room.
+function SpawnManager:slot_allowance(slot)
+  local cap = self:slot_cap(slot)
+  local plan = self:special_plan()
+  if not plan then return cap end
+  local t = (self.spawning_elapsed or 0) - (SPAWN_DIRECTOR_OPENING_GRACE or 0)
+  local released = Prestige.special_released(self.arena.level, #plan, t)
+  local n = 0
+  for i = 1, released do if plan[i] == slot then n = n + 1 end end
+  return math.min(cap, n)
 end
 
 -- the swarm's target: by the wave in a wave (Prestige.swarm_cap), the
@@ -1166,7 +1221,7 @@ function SpawnManager:director_resolve_spawn(slot, counts, d, ramp, force_cluste
   -- A concrete slot sends its group (linkers as a pair, roaches in twos and
   -- threes), cut to the room under its cap.
   local group = (d.groups and d.groups[slot]) or Special_Cadence_Group_Size(slot)
-  local room = math.max(1, self:slot_cap(slot) - self:director_slot_alive(slot, counts))
+  local room = math.max(1, self:slot_allowance(slot) - self:director_slot_alive(slot, counts))
   return slot, math.max(1, math.min(group, room))
 end
 
@@ -1776,7 +1831,10 @@ function SpawnManager:tick_spawn_director(dt, counts)
   -- Per-slot weights: fractional deficit below setpoint, zero at or above it.
   -- Non-swarmer slots use their setpoint as a hard cap (slot_cap: scaled by
   -- the wave in a wave) — the ramp doesn't apply (fractional tanks make no
-  -- sense); only the swarmer lane may exceed its own.
+  -- sense); only the swarmer lane may exceed its own. At a wave's start a
+  -- slot fills only to its allowance (slot_allowance): with more specials
+  -- than the opening (3 on levels 1-10, 4 after), the rest come
+  -- PRESTIGE_SPECIAL_BATCH at a time every PRESTIGE_SPECIAL_STAGGER s.
   -- Swarmers are NOT in this queue — they spawn on their own cadence in
   -- tick_swarmer_lane. They stay in d.setpoints for the tank gate and for the
   -- whole-field pacing math below, so special timing still responds to how
@@ -1784,7 +1842,7 @@ function SpawnManager:tick_spawn_director(dt, counts)
   local weights, total_w = {}, 0
   for slot, base_sp in pairs(d.setpoints) do
     if slot ~= 'swarmer' then
-      local sp = self:slot_cap(slot)
+      local sp = self:slot_allowance(slot)
       local alive = self:director_slot_alive(slot, counts)
       local w = 0
       if sp > 0 and alive < sp then

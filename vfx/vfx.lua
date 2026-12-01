@@ -31,6 +31,10 @@ VFX = {
   floor_motes = true,      -- slow motes over the floor
   menus = true,            -- level screen point notice, tree glows
   shake = true,            -- camera shake on a miniboss arrival
+  full_res_lasers = true,      -- laser aim lines and beams at window resolution
+  full_res_projectiles = false,-- shots, arrows, mortar shells in flight, arcspread bands
+  full_res_specials = false,    -- special enemies' and minibosses' bodies, with their overlays
+  full_res_smooth_lines = true, -- smooth (anti-aliased) line edges in that pass
 
   -- caps: front particles per arena, and per kind
   max_particles = 300,
@@ -1244,6 +1248,149 @@ VFX.draw_floor = guard('floor', function()
   end
   return true
 end)
+
+-- ---------------------------------------------------------------- full-resolution drawing
+-- Full_Res(obj, method, switch), called at the top of a draw method: with
+-- the switch on, it queues obj[method] for the window-resolution world
+-- layer (shared.lua full_res_character_canvas, composited over the game
+-- canvas and under the low-res effects, the HUD and the menus) and returns
+-- true; the caller returns at once. The transform in force now (the
+-- camera's, with its shake and the arena scroll, or none) is captured as
+-- three points and replayed there scaled by sx, sy, so the method draws
+-- with the same world coordinates, graphics calls and world-unit line
+-- widths. Returns false (draw now, the old path) with the switch off,
+-- while the queued draw itself runs, during a transition wipe, without a
+-- full-res pass (tests), or past the cap. A dead object is not queued and
+-- not drawn (true). An entry is a pooled table with its closure made once:
+-- nothing is allocated per object per frame once the pool has grown.
+local fr_pool, fr_used, fr_mode = {}, 0, nil
+local FR_MAX = 2048
+VFX.full_res_stats = {queued = 0, max_used = 0}
+
+-- runs an entry's draw with its captured transform times (ksx, ksy); mode
+-- is 'full' (the window-resolution pass) or 'shadow' (the low-res shadow
+-- source, shared_draw). Every graphics state it touches is put back.
+local function fr_replay(e, ksx, ksy, mode)
+  local obj, method = e.obj, e.method
+  if not obj or obj.dead then return end
+  local fn = obj[method]
+  if type(fn) ~= 'function' then return end
+  local lg = love.graphics
+  local depth = lg.getStackDepth()
+  local r, g, b, a = lg.getColor()
+  local style = lg.getLineStyle and lg.getLineStyle()
+  lg.push()
+  if ksx ~= 1 or ksy ~= 1 then lg.scale(ksx, ksy) end
+  lg.translate(e.tx, e.ty)
+  local k = sqrt(e.a*e.a + e.b*e.b)
+  if k > 0 and (e.b ~= 0 or e.c ~= 0 or e.a ~= 1 or e.d ~= 1) then
+    lg.rotate(math.atan2(e.b, e.a))
+    lg.scale(k, (e.a*e.d - e.b*e.c)/k)
+  end
+  if style and mode == 'full' and VFX.full_res_smooth_lines then lg.setLineStyle('smooth') end
+  fr_mode = mode
+  local ok, err = pcall(fn, obj)
+  fr_mode = nil
+  while lg.getStackDepth() > depth do lg.pop() end
+  if style then lg.setLineStyle(style) end
+  lg.setColor(r, g, b, a)
+  lg.setLineWidth(1)
+  if not ok then fail(e.switch, err) end
+end
+
+local function fr_run(e)
+  fr_replay(e, sx, sy, 'full')
+  e.obj = nil
+end
+
+-- 'full' while a queued draw runs at window resolution, 'shadow' while one
+-- is drawn as the low-res shadow source, else nil: a sprite drawn then is
+-- drawn at once with the transform in force (util/draw_animations.lua)
+function VFX.full_res_mode() return fr_mode end
+
+function Full_Res(obj, method, switch, shadow)
+  if fr_mode or not VFX.on or not switch or not VFX[switch] then return false end
+  if type(obj) ~= 'table' then return false end
+  if obj.dead then return true end
+  local q = full_res_character_draws
+  local lg = love and love.graphics
+  if type(q) ~= 'table' or IN_TRANSITION or not num(sx) or not num(sy) or sx <= 0 or sy <= 0 then return false end
+  -- the character cards ('c') are drawn on the game canvas: keep under them
+  local run = main and main.current
+  if run and run.character_cards_open then return false end
+  if not lg or not lg.transformPoint or not lg.getStackDepth then return false end
+  if fr_used >= FR_MAX or type(obj[method]) ~= 'function' then return false end
+  local x0, y0 = lg.transformPoint(0, 0)
+  local x1, y1 = lg.transformPoint(1, 0)
+  local x2, y2 = lg.transformPoint(0, 1)
+  if not (num(x0) and num(y0) and num(x1) and num(y1) and num(x2) and num(y2)) then return false end
+  fr_used = fr_used + 1
+  local e = fr_pool[fr_used]
+  if not e then
+    e = {}
+    e.fn = function() fr_run(e) end
+    fr_pool[fr_used] = e
+  end
+  e.obj, e.method, e.switch, e.shadow = obj, method, switch, shadow and true or false
+  e.tx, e.ty = x0, y0
+  e.a, e.b, e.c, e.d = x1 - x0, y1 - y0, x2 - x0, y2 - y0
+  q[#q + 1] = e.fn
+  local st = VFX.full_res_stats
+  st.queued = st.queued + 1
+  if fr_used > st.max_used then st.max_used = fr_used end
+  return true
+end
+
+-- Enemy:draw: a special enemy's or a miniboss's whole draw (body, hit
+-- flash, outline, status overlays, cast ring, marks) at window resolution;
+-- swarmers (regular_enemy), bosses and the rest are left alone
+function VFX.full_res_body(e)
+  local c = e and e.class
+  if c ~= 'special_enemy' and c ~= 'miniboss' then return false end
+  return Full_Res(e, 'draw', 'full_res_specials', true)
+end
+
+-- The drop shadow: shared_draw's shadow pass reads the game canvas. When
+-- bodies were queued this frame, this returns a low-res canvas holding the
+-- game canvas plus those bodies (drawn again there, low-res, never shown),
+-- so the shadow is made exactly as before; else the game canvas itself.
+-- Sprites are left out of it, as they were (they never cast one).
+local shadow_src
+function VFX.full_res_shadow_source(main_c)
+  if not main_c or VFX.full_res_shadow_failed then return main_c end
+  local any = false
+  for i = 1, fr_used do
+    local e = fr_pool[i]
+    if e.shadow and e.obj and not e.obj.dead then any = true; break end
+  end
+  if not any then return main_c end
+  if not shadow_src then
+    local ok, c = pcall(Canvas, gw, gh)
+    if not ok or not c then VFX.full_res_shadow_failed = true; return main_c end
+    shadow_src = c
+  end
+  local ok, err = pcall(shadow_src.draw_to, shadow_src, function()
+    main_c:draw2(0, 0, 0, 1, 1)
+    for i = 1, fr_used do
+      local e = fr_pool[i]
+      if e.shadow then fr_replay(e, 1, 1, 'shadow') end
+    end
+  end)
+  if not ok then
+    VFX.full_res_shadow_failed = true
+    if love.graphics.setCanvas then pcall(love.graphics.setCanvas) end
+    print('[vfx] full-res shadow source failed, bodies drawn without a shadow: ' .. tostring(err))
+    return main_c
+  end
+  return shadow_src
+end
+
+-- shared_draw calls this once the full-res world layer is drawn: the pool
+-- is free again (an entry not run by then lets go of its object)
+function VFX.full_res_flushed()
+  for i = 1, fr_used do fr_pool[i].obj = nil end
+  fr_used = 0
+end
 
 -- ---------------------------------------------------------------- 8. menus
 -- menu effects are drawn by tree_view.lua and level_list_screen.lua; they

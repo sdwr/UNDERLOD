@@ -467,12 +467,15 @@ for place = 1, 20 do
 end
 check(Prestige.level_boss(10) == 'Stompy' and Prestige.level_boss(20) == 'Dragon' and Prestige.level_boss(6) == nil and Prestige.level_boss(11) == nil and Prestige.level_boss(16) == nil, 'Stompy on 10, the Dragon on 20')
 check(Prestige.level_kind(3) == 'intro' and Prestige.level_kind(7) == 'mix' and Prestige.level_kind(10) == 'boss' and Prestige.level_kind(13) == 'intro' and Prestige.level_kind(18) == 'mix', 'introductions, combinations and bosses')
-check(table.concat(Prestige.level_new(3), ',') == 'Small archer' and table.concat(Prestige.level_new(4), ',') == 'Laser' and table.concat(Prestige.level_new(1), ',') == 'Swarmer pack,Tank' and table.concat(Prestige.level_new(15), ',') == 'Sprayer' and table.concat(Prestige.level_new(13), ',') == 'Arcspread' and #Prestige.level_new(9) == 0, 'what an introduction brings, by name')
+check(table.concat(Prestige.level_new(3), ',') == 'Swarmer pack' and table.concat(Prestige.level_new(2), ',') == 'Pulsar' and table.concat(Prestige.level_new(4), ',') == 'Laser' and table.concat(Prestige.level_new(1), ',') == 'Swarmer,Small archer,Tank' and table.concat(Prestige.level_new(15), ',') == 'Sprayer' and table.concat(Prestige.level_new(13), ',') == 'Arcspread' and #Prestige.level_new(9) == 0, 'what an introduction brings, by name')
 check(PRESTIGE_LEVEL_WAVES == 3 and Prestige.level_waves(1) == 3 and Prestige.level_waves(2) == 3 and Prestige.level_waves(19) == 3 and Prestige.level_waves(10) == 1 and Prestige.level_waves(20) == 1, 'three waves a level, one on a boss level')
 PRESTIGE_LEVEL_WAVES_BY_LEVEL[4] = 5
 check(Prestige.level_waves(4) == 5 and Prestige.level_waves(5) == 3, 'unless a level is given its own number')
 PRESTIGE_LEVEL_WAVES_BY_LEVEL[4] = nil
-check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.small_archer == nil and LEVEL_SPAWN_POOLS[3].spawn_director.setpoints.small_archer ~= nil and LEVEL_SPAWN_POOLS[4].spawn_director.setpoints.laser ~= nil, 'level 3 has small archers; level 4 lasers')
+check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.small_archer ~= nil and LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.swarmer ~= nil and LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.tank ~= nil
+  and LEVEL_SPAWN_POOLS[2].spawn_director.setpoints.pulsar ~= nil and LEVEL_SPAWN_POOLS[3].spawn_director.crossing ~= nil and LEVEL_SPAWN_POOLS[4].spawn_director.setpoints.laser ~= nil,
+  'level 1 has swarmers, small archers and a tank; level 2 the pulsar; level 3 packs; level 4 lasers')
+check(table.concat(Prestige.level_roster(1), ',') == 'Swarmer,Tank,Small archer' and table.concat(Prestige.level_roster(2), ',') == 'Swarmer,Tank,Pulsar', 'level 1\'s roster is the swarmer, the tank and the small archer; level 2 has the pulsar')
 if LEVEL_SPAWN_POOLS then
   local roster = table.concat(Prestige.level_roster(4), ',')
   check(roster == 'Swarmer,Tank,Laser', 'the roster is read from the spawn table: ' .. roster)
@@ -733,19 +736,20 @@ do
     local out = {}
     for wave = 1, Prestige.level_waves(level) do
       local s = Prestige.wave_scale(level, wave)
-      out[wave] = {swarm = Prestige.swarm_cap(sp.swarmer, s), tank = Prestige.slot_cap(sp.tank or 0, s), small = Prestige.slot_cap(sp.small_archer or 0, s)}
+      out[wave] = {swarm = Prestige.swarm_cap(sp.swarmer, s), tank = Prestige.wave_slot_cap(level, wave, sp.tank or 0), small = Prestige.wave_slot_cap(level, wave, sp.small_archer or 0)}
     end
     return out
   end
   local c1 = caps(1)
-  check(LEVEL_SPAWN_POOLS[1].spawn_director.setpoints.swarmer == nil and LEVEL_SPAWN_POOLS[1].spawn_director.crossing, 'level 1: swarmer packs, no loose swarm')
-  check(c1[1].tank == 1 and c1[2].tank == 1 and c1[3].tank == 1 and c1[3].small == 0, 'level 1: one tank every wave, no small archers')
+  check(c1[1].swarm == 4 and c1[2].swarm == 5 and c1[3].swarm == 5, 'level 1: 4, 5 and 5 swarmers alive')
+  check(c1[1].small == 1 and c1[2].small == 1 and c1[3].small == 2, 'level 1: small archers 1, 1 and 2')
+  check(c1[1].tank == 1 and c1[2].tank == 1 and c1[3].tank == 2, 'level 1: tanks 1, 1 and 2')
   local c2 = caps(2)
   check(c2[1].swarm == 5 and c2[2].swarm == 6 and c2[3].swarm == 7, 'level 2: 5, 6 and 7 swarmers alive')
-  check(c2[1].tank == 1 and c2[3].tank == 1, 'and a tank')
+  check(c2[1].tank == 1 and c2[3].tank == 2 and Prestige.wave_slot_cap(2, 1, LEVEL_SPAWN_POOLS[2].spawn_director.setpoints.pulsar) == 1 and Prestige.wave_slot_cap(2, 3, LEVEL_SPAWN_POOLS[2].spawn_director.setpoints.pulsar) == 2, 'and pulsars and tanks 1, 1 and 2')
   local c3 = caps(3)
-  check(c3[1].swarm == 4 and c3[2].swarm == 5 and c3[3].swarm == 5, 'level 3: 4, 5 and 5 swarmers alive')
-  check(c3[1].small == 1 and c3[2].small == 2 and c3[3].small == 2 and c3[1].tank == 0, 'level 3: small archers 1, 2 and 2, no tanks')
+  check(LEVEL_SPAWN_POOLS[3].spawn_director.setpoints.swarmer == nil and LEVEL_SPAWN_POOLS[3].spawn_director.crossing, 'level 3: swarmer packs, no loose swarm')
+  check(c3[1].small == 1 and c3[2].small == 1 and c3[3].small == 2 and c3[1].tank == 1 and c3[3].tank == 2, 'level 3: small archers 1, 1 and 2, tanks 1, 1 and 2')
   local c4 = caps(4)
   check(c4[1].swarm == 4 and c4[3].swarm == 5 and c4[1].tank == 1 and c4[2].tank == 1 and c4[3].tank == 2 and c4[1].small == 0, 'level 4: 4 to 5 swarmers, tanks 1, 1 and 2')
   local l3 = LEVEL_SPAWN_POOLS[4].spawn_director.setpoints.laser
@@ -767,7 +771,7 @@ do
     local s = Prestige.wave_scale(level, wave)
     local n = 0
     for slot, sp in pairs(d.setpoints) do
-      n = n + ((slot == 'swarmer') and Prestige.swarm_cap(sp, s) or Prestige.slot_cap(sp, s))
+      n = n + ((slot == 'swarmer') and Prestige.swarm_cap(sp, s) or Prestige.wave_slot_cap(level, wave, sp))
     end
     -- (CROSSING_DEFAULTS in spawnmanager.lua: two packs of up to 12)
     if d.crossing then n = n + Prestige.slot_cap((d.crossing.packs or 2) * (d.crossing.size or {8, 12})[2], s) end

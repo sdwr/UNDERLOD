@@ -536,4 +536,382 @@ check(front().n <= VFX.max_particles and ground().n <= VFX.max_ground, 'every ca
 run(5)
 check(front().n == 0 and ground().n == 0, 'and it all fades')
 
+-- ---------------------------------------------------------------- full-resolution drawing
+-- love.graphics with a real 2D transform stack, so a queued draw can be
+-- checked to land where the low-res canvas would put it (times sx, sy)
+check(SHIPPED.full_res_projectiles == false and SHIPPED.full_res_lasers == true and SHIPPED.full_res_specials == false,
+  'by default: lasers at full res; special bodies and projectiles not')
+do
+  local M, stack = {1, 0, 0, 1, 0, 0}, {}
+  local recorded = {}
+  local line_style = 'rough'
+  local color = {1, 1, 1, 1}
+  local function mul(a, b, c, d, e, f)
+    local m = M
+    M = {m[1]*a + m[3]*b, m[2]*a + m[4]*b, m[1]*c + m[3]*d, m[2]*c + m[4]*d, m[1]*e + m[3]*f + m[5], m[2]*e + m[4]*f + m[6]}
+  end
+  love.graphics = {
+    push = function() stack[#stack + 1] = M; recorded[#recorded + 1] = 'push' end,
+    pop = function() assert(#stack > 0, 'love pop without push'); M = stack[#stack]; stack[#stack] = nil; recorded[#recorded + 1] = 'pop' end,
+    getStackDepth = function() return #stack end,
+    translate = function(x, y) num(x, 'lg translate'); num(y, 'lg translate'); mul(1, 0, 0, 1, x, y); recorded[#recorded + 1] = 'translate' end,
+    scale = function(a, b) num(a, 'lg scale'); b = b or a; num(b, 'lg scale y'); mul(a, 0, 0, b, 0, 0); recorded[#recorded + 1] = 'scale' end,
+    rotate = function(r) num(r, 'lg rotate'); local c, s = math.cos(r), math.sin(r); mul(c, s, -s, c, 0, 0); recorded[#recorded + 1] = 'rotate' end,
+    transformPoint = function(x, y) return M[1]*x + M[3]*y + M[5], M[2]*x + M[4]*y + M[6] end,
+    getColor = function() return color[1], color[2], color[3], color[4] end,
+    setColor = function(r, g, b, a) num(r, 'setColor'); color = {r, g, b, a or 1} end,
+    getLineStyle = function() return line_style end,
+    setLineStyle = function(s) assert(s == 'rough' or s == 'smooth', 'line style'); line_style = s end,
+    setLineWidth = function(w) num(w, 'line width') end,
+  }
+  local lg = love.graphics
+  sx, sy = 4, 4
+  IN_TRANSITION = false
+  main.current = {current_arena = arena, enemies = {'enemy'}}
+
+  -- what a draw does, as a list of primitive kinds and where its first point
+  -- lands on the screen
+  local kinds, first
+  local real = {}
+  for _, name in ipairs({'line', 'rectangle', 'circle', 'polygon', 'arc', 'polyline'}) do
+    real[name] = graphics[name]
+    graphics[name] = function(...)
+      local args = {...}
+      kinds[#kinds + 1] = name
+      if not first then
+        local x, y
+        if name == 'polygon' then x, y = args[1][1], args[1][2]
+        elseif name == 'arc' then x, y = args[2], args[3]
+        elseif name == 'polyline' then x, y = args[3][1], args[3][2]
+        else x, y = args[1], args[2] end
+        first = {lg.transformPoint(x, y)}
+      end
+      return real[name](...)
+    end
+  end
+  local loose = false
+  local real_line = graphics.line
+  graphics.line = function(x1, y1, x2, y2, c, lw)
+    -- the laser's beam colours are given in 0-255 (love clamps them)
+    if loose and c and (c.r or 0) > 1 then c = {r = 1, g = 1, b = math.min(1, c.b/255), a = math.min(1, c.a/255)} end
+    return real_line(x1, y1, x2, y2, c, lw)
+  end
+
+  local function flush()
+    local q = full_res_character_draws
+    full_res_character_draws = {}
+    for _, fn in ipairs(q) do fn() end
+    VFX.full_res_flushed()
+    return #q
+  end
+
+  dofile('helper/spells/v2/spell.lua')
+  dofile('helper/spells/v2/laser_spell.lua')
+  local f = assert(io.open('miscellaneous_objects.lua'))
+  local source = f:read('*a'); f:close()
+  assert(loadstring(source:sub(assert(source:find('Stomp = Object:extend()', 1, true)),
+    assert(source:find('GroundFlash = Object:extend()', 1, true)) - 1)))()
+
+  local function laser(firing)
+    return setmetatable({x = 100, y = 80, spring = {x = 1, y = 1}, lineCoords = {100, 80, 300, 120},
+      is_charging = not firing, is_firing = firing, current_laser_aim_width = 0.5, charge_time = 0.5, charge_duration = 1,
+      aim_color_transparent = Color(1, 0, 0, 0.4), color_transparent = Color(0, 0.6, 0.84, 0.6),
+      laser_width = 4, fire_time = 0.1, fire_duration = 0.5, draw_spawn_circle = true}, {__index = Laser_Spell})
+  end
+  local function shell(style)
+    local s = setmetatable({x = 200, y = 120, source_x = 100, source_y = 120, arc_height = 30, currentTime = 0.6, chargeTime = 2.4,
+      visual_phase = 'charging', shell_style = style, shell_color = Color(0.94, 0.44, 0.13, 1)}, {__index = MortarShell})
+    if style == 'rock' then
+      s.rock_size, s.rock_rotation, s.rock_spin = 6, 0.3, 2
+      s.rock_highlight, s.rock_shade = Color(1, 0.6, 0.3, 1), Color(0.8, 0.3, 0.1, 1)
+    else
+      s.style = MORTAR_SHELL_STYLES.round
+      s.round_dark, s.round_core, s.round_trail = Color(0.4, 0.2, 0.06, 1), Color(1, 0.8, 0.5, 1), Color(0.94, 0.44, 0.13, 0.6)
+    end
+    return s
+  end
+  local cases = {
+    {'aiming laser', 'full_res_lasers', function() return laser(false) end},
+    {'firing laser', 'full_res_lasers', function() return laser(true) end},
+    {'enemy shot', 'full_res_projectiles', function() return setmetatable({x = 50, y = 60, r = 0.4, shape = {w = 8, h = 4}, color = yellow[0]}, {__index = EnemyProjectile}) end},
+    {'sprayer shot', 'full_res_projectiles', function() return setmetatable({x = 50, y = 60, r = 0.4, shape = {w = 8, h = 4}, color = yellow[0], source = 'sprayer', start_x = 40, start_y = 60}, {__index = EnemyProjectile}) end},
+    {'arrow', 'full_res_projectiles', function() return setmetatable({x = 70, y = 90, r = 1.1, width = 10, height = 3, color = blue[0]}, {__index = ArrowProjectile}) end},
+    {'arcspread band', 'full_res_projectiles', function() return setmetatable({x = 100, y = 100, radius = 30, angle = 0.3, width = math.pi/4, color = red[0], lead = true, spring = {x = 1}}, {__index = DamageArc}) end},
+    {'mortar round', 'full_res_projectiles', function() return shell('round') end},
+    {'boulder', 'full_res_projectiles', function() return shell('rock') end},
+  }
+  loose = true
+  for _, case in ipairs(cases) do
+    local name, switch, make = case[1], case[2], case[3]
+    for _, cam in ipairs({{0, 0}, {-7.5, 3.25}}) do
+      -- the camera: shaken or scrolled by (cam)
+      lg.push(); lg.translate(cam[1], cam[2])
+      -- off: drawn at once
+      VFX[switch] = false
+      full_res_character_draws = {}
+      kinds, first = {}, nil
+      make():draw()
+      local off_kinds, off_first = kinds, first
+      check(#off_kinds > 0 and #full_res_character_draws == 0, name .. ' off: drawn at once')
+      -- on: queued, nothing drawn now
+      VFX[switch] = true
+      kinds, first = {}, nil
+      local before_d = draws
+      make():draw()
+      check(#kinds == 0 and draws == before_d and #full_res_character_draws == 1, name .. ' on: queued, not drawn')
+      lg.pop()
+      -- the full-res pass, with no camera: the same primitives, scaled
+      kinds, first = {}, nil
+      check(flush() == 1, name .. ': one entry')
+      check(table.concat(kinds, ',') == table.concat(off_kinds, ','), name .. ': the same primitives either way (' .. table.concat(kinds, ',') .. ')')
+      check(math.abs(first[1] - off_first[1]*sx) < 1e-6 and math.abs(first[2] - off_first[2]*sy) < 1e-6,
+        name .. ': lands where the low-res canvas puts it, times the window scale')
+      check(lg.getStackDepth() == 0 and lg.getLineStyle() == 'rough', name .. ': the transform and line style restored')
+      check(#full_res_character_draws == 0, name .. ': the queue is empty after the flush')
+    end
+    -- dead: nothing queued, nothing drawn
+    local o = make(); o.dead = true
+    kinds = {}
+    full_res_character_draws = {}
+    check(Full_Res(o, 'draw', switch) == true and #full_res_character_draws == 0, name .. ' dead: nothing queued')
+    if switch == 'full_res_projectiles' then o:draw(); check(#kinds == 0, name .. ' dead: nothing drawn') end
+  end
+  loose = false
+
+  -- a rotated, scaled camera
+  lg.push(); lg.translate(20, 10); lg.rotate(0.3); lg.scale(1.5, 1.5)
+  full_res_character_draws = {}
+  local arrow = setmetatable({x = 70, y = 90, r = 1.1, width = 10, height = 3, color = blue[0]}, {__index = ArrowProjectile})
+  VFX.full_res_projectiles = false
+  kinds, first = {}, nil; arrow:draw(); local want = first
+  VFX.full_res_projectiles = true
+  arrow:draw()
+  lg.pop()
+  kinds, first = {}, nil; flush()
+  check(math.abs(first[1] - want[1]*sx) < 1e-6 and math.abs(first[2] - want[2]*sy) < 1e-6, 'a rotated, scaled camera is replayed')
+
+  -- when it must draw at once: in a transition wipe, with the cards open, with
+  -- no full-res pass, with VFX off
+  local function at_once(why)
+    kinds = {}
+    full_res_character_draws = full_res_character_draws or {}
+    local n = #full_res_character_draws
+    arrow:draw()
+    check(#kinds == 1 and #full_res_character_draws == n, why .. ': drawn at once')
+  end
+  IN_TRANSITION = true; at_once('a transition wipe'); IN_TRANSITION = false
+  main.current.character_cards_open = true; at_once('character cards open'); main.current.character_cards_open = nil
+  VFX.on = false; at_once('VFX off'); VFX.on = true
+  local q = full_res_character_draws; full_res_character_draws = nil
+  kinds = {}; arrow:draw(); check(#kinds == 1, 'no full-res pass: drawn at once')
+  full_res_character_draws = q
+  local real_sx = sx; sx = nil
+  at_once('no window scale'); sx = real_sx
+  local tp = lg.transformPoint; lg.transformPoint = nil
+  at_once('an old love'); lg.transformPoint = tp
+  flush()
+
+  -- the cap: past it, drawn at once; the pool is free again after a flush
+  full_res_character_draws = {}
+  local queued_n, now = 0, 0
+  for _ = 1, 2100 do
+    kinds = {}
+    arrow:draw()
+    if #kinds == 0 then queued_n = queued_n + 1 else now = now + 1 end
+  end
+  check(queued_n == 2048 and now == 52, 'the pool is capped at 2048: ' .. queued_n .. ' queued')
+  kinds = {}
+  check(flush() == 2048 and #kinds == 2048, 'every entry drawn once')
+  kinds = {}; arrow:draw(); check(#kinds == 0 and #full_res_character_draws == 1, 'the pool is free after the flush')
+  flush()
+  check(VFX.full_res_stats.max_used >= 2048, 'stats kept')
+  -- a queue thrown away unflushed lets go of its objects
+  arrow:draw(); full_res_character_draws = {}; VFX.full_res_flushed()
+
+  -- an object that dies between the queue and the flush draws nothing
+  arrow:draw(); arrow.dead = true; kinds = {}; flush(); check(#kinds == 0, 'dead by the flush: nothing'); arrow.dead = nil
+
+  -- a draw that errors with a push open: the stack is put back, its switch
+  -- turned off, and the next draws go the old way
+  local bad = {draw = function(self) love.graphics.push(); love.graphics.translate(5, 5); error('boom') end}
+  full_res_character_draws = {}
+  check(Full_Res(bad, 'draw', 'full_res_projectiles'), 'a bad draw is queued')
+  flush()
+  check(lg.getStackDepth() == 0 and lg.getLineStyle() == 'rough', 'its push is undone')
+  check(VFX.full_res_projectiles == false, 'and its switch turned off')
+  kinds = {}; arrow:draw(); check(#kinds == 1, 'then the old path')
+  VFX.full_res_projectiles = true
+  -- a method that is not there: the old path
+  check(Full_Res({}, 'draw', 'full_res_projectiles') == false, 'no method: not queued')
+  check(Full_Res(arrow, 'draw', nil) == false and Full_Res(arrow, 'draw', 'no_such_switch') == false, 'no switch: not queued')
+
+  -- ---------------------------------------------------------------- full-res bodies: special enemies and minibosses
+  -- the real Enemy:draw, its fallback body and Unit's overlays, read from the
+  -- game's files
+  local function source_between(path, first, last)
+    local file = assert(io.open(path)); local text = file:read('*a'); file:close()
+    text = text:gsub('\r\n', '\n')
+    return text:sub(assert(text:find(first, 1, true)), assert(text:find(last, 1, true)) - 1)
+  end
+  Enemy, Unit = Enemy or {}, Unit or {}
+  assert(loadstring(source_between('enemies/enemy.lua', 'function Enemy:draw_animation()', 'function Enemy:update_status_particles')))()
+  assert(loadstring(source_between('enemies/enemy.lua', 'function Enemy:draw()', 'function Enemy:on_collision_enter')))()
+  assert(loadstring(source_between('objects.lua', 'function Unit:draw_buffs()', 'function Unit:draw_debug_info()')))()
+  unit_states = unit_states or {}
+  unit_states.casting, unit_states.stunned = unit_states.casting or 'casting', unit_states.stunned or 'stunned'
+  white_transparent = white_transparent or Color(1, 1, 1, 0.5)
+  CURSE_OUTLINE_COLOR = CURSE_OUTLINE_COLOR or Color(0.5, 0, 0.5, 1)
+  get_status_tint_color = get_status_tint_color or function(e) return e.tint end
+  get_enemy_corner_radius = get_enemy_corner_radius or function() return 3 end
+
+  local enemy_mt = {__index = function(_, k) return Enemy[k] or Unit[k] end}
+  local function body(class, extra)
+    local e = {x = 120, y = 90, r = 0.2, class = class, type = class == 'regular_enemy' and 'swarmer' or 'tank',
+      shape = {w = 14, h = 12}, color = Color(0.6, 0.6, 0.6, 1), hfx = {hit = {x = 1, f = false}}, buffs = {},
+      state = 'casting', last_attack_started = 0, castObject = {get_cast_percentage = function() return 0.4 end},
+      focus_stacks = 2, focus_until = time + 5, tint = Color(0.2, 0.4, 1, 0.4)}
+    e.buffs.chill = {name = 'chill', color = Color(0.4, 0.7, 1, 1), stacks = 1}
+    e.buffs.player_target = {name = 'player_target'}
+    e.buffs.curse = {name = 'curse'}
+    function e:has_buff(n) return self.buffs[n] ~= nil end
+    function e:get_buff(n) return self.buffs[n] end
+    function e:draw_enemy() self:draw_fallback_animation() end
+    for k, v in pairs(extra or {}) do e[k] = v end
+    return setmetatable(e, enemy_mt)
+  end
+  local miniboss_extra = {outline_color = Color(1, 0.3, 0.2, 1), draw_enemy = function(self)
+    self:draw_fallback_animation()
+    graphics.rectangle(self.x, self.y, self.shape.w + 8, self.shape.h + 8, 5, 5, self.outline_color, 2)
+  end}
+  local laser_extra = {draw_body = function(self, color, grow, lw)
+    local x, y = self.x, self.y
+    graphics.polygon({x-12,y-7, x-8,y-11, x,y-11, x,y+11, x-8,y+11, x-12,y+7}, color, lw)
+    graphics.rectangle(x-5, y, 4, 8, 0, 0, bg[0])
+  end}
+
+  check(VFX.full_res_specials == true and VFX.full_res_lasers == true, 'specials and lasers on by default')
+  local enemy_cases = {
+    {'special enemy', function() return body('special_enemy') end},
+    {'special with a draw_body', function() return body('special_enemy', laser_extra) end},
+    {'miniboss', function() return body('miniboss', miniboss_extra) end},
+  }
+  for _, case in ipairs(enemy_cases) do
+    local name, make = case[1], case[2]
+    for _, cam in ipairs({{0, 0}, {6.5, -4}}) do
+      lg.push(); lg.translate(cam[1], cam[2])
+      VFX.full_res_specials = false
+      full_res_character_draws = {}
+      kinds, first = {}, nil
+      make():draw()
+      local off_kinds, off_first = kinds, first
+      check(#off_kinds >= 8 and #full_res_character_draws == 0, name .. ' off: drawn at once, overlays and all (' .. #off_kinds .. ')')
+      VFX.full_res_specials = true
+      kinds, first = {}, nil
+      local o = make()
+      o:draw()
+      check(#kinds == 0 and #full_res_character_draws == 1, name .. ' on: queued, nothing drawn now')
+      lg.pop()
+      -- the shadow source: the game canvas and the body again, low-res,
+      -- under the captured transform without the window scale
+      local blits = 0
+      local shadow_canvas_made = 0
+      Canvas = function() shadow_canvas_made = shadow_canvas_made + 1; return {draw_to = function(self, action) action() end, draw2 = function() blits = blits + 1 end} end
+      local game_canvas = {draw2 = function() blits = blits + 1 end}
+      kinds, first = {}, nil
+      local src = VFX.full_res_shadow_source(game_canvas)
+      check(src ~= game_canvas and blits == 1, name .. ': the shadow is made from the game canvas plus the body')
+      check(table.concat(kinds, ',') == table.concat(off_kinds, ','), name .. ': the shadow source draws the same primitives')
+      check(math.abs(first[1] - off_first[1]) < 1e-6 and math.abs(first[2] - off_first[2]) < 1e-6, name .. ': at the low-res position')
+      -- the full-res pass
+      kinds, first = {}, nil
+      check(flush() == 1, name .. ': one entry')
+      check(table.concat(kinds, ',') == table.concat(off_kinds, ','), name .. ': the same primitives at full res')
+      check(math.abs(first[1] - off_first[1]*sx) < 1e-6 and math.abs(first[2] - off_first[2]*sy) < 1e-6, name .. ': at the low-res position times the window scale')
+      check(lg.getStackDepth() == 0 and lg.getLineStyle() == 'rough' and depth == 0, name .. ': transforms restored')
+      check(VFX.full_res_shadow_source(game_canvas) == game_canvas, name .. ': with nothing queued the game canvas is the shadow source')
+    end
+    local o = make(); o.dead = true
+    full_res_character_draws = {}
+    kinds = {}
+    o:draw()
+    check(#kinds == 0 and #full_res_character_draws == 0, name .. ' dead: nothing queued, nothing drawn')
+  end
+  -- not moved: swarmers, bosses, anything else
+  for _, class in ipairs({'regular_enemy', 'boss', 'enemy_critter'}) do
+    full_res_character_draws = {}
+    kinds = {}
+    body(class):draw()
+    check(#kinds > 0 and #full_res_character_draws == 0, class .. ': drawn at once, not queued')
+  end
+  -- a failing shadow canvas: bodies still draw, without the shadow source
+  full_res_character_draws = {}
+  body('special_enemy'):draw()
+  local game_canvas = {draw2 = function() error('blit failed') end}
+  VFX.full_res_shadow_failed = nil
+  check(VFX.full_res_shadow_source(game_canvas) == game_canvas and VFX.full_res_shadow_failed, 'a failed shadow source falls back to the game canvas')
+  check(lg.getStackDepth() == 0, 'and leaves the transform as it was')
+  flush()
+
+  -- sprites: a moved body's sprite is drawn in its full-res pass, in world
+  -- units under the camera; anything else's is queued as before
+  dofile('util/draw_animations.lua')
+  world_to_screen = world_to_screen or function(x, y) return x*sx, y*sx end
+  enemy_sprite_sizes, enemy_sprite_scales = {slime = {16, 16}}, {slime = 1}
+  hit_effect_shader = {set = function() end, unset = function() end, send = function() end}
+  local sprite_at
+  local animation = {getDimensions = function() return 16, 16 end, draw = function(_, img, x, y, r, a, b)
+    num(x, 'sprite x'); num(y, 'sprite y'); num(a, 'sprite scale')
+    sprite_at = {lg.transformPoint(x, y)}; sprite_at[3] = a
+  end}
+  local sheet = {normal = {animation, {image = {getDimensions = function() return 64, 64 end}}}}
+  local function sprite_enemy(class)
+    return body(class, {icon = 'slime', spritesheet = sheet, is_facing_left = function() return false end,
+      draw_enemy = function(self) if not self:draw_animation() then self:draw_fallback_animation() end end})
+  end
+  lg.push(); lg.translate(6.5, -4)
+  full_res_character_draws = {}
+  sprite_at = nil
+  local s = sprite_enemy('special_enemy')
+  s:draw()
+  lg.pop()
+  check(#full_res_character_draws == 1 and sprite_at == nil, 'a special with a sprite: one entry, nothing drawn yet')
+  Canvas = function() return {draw_to = function(self, action) action() end, draw2 = function() end} end
+  VFX.full_res_shadow_failed = nil
+  sprite_at = nil
+  VFX.full_res_shadow_source({draw2 = function() end})
+  check(sprite_at == nil, 'sprites are left out of the shadow source (they never cast one)')
+  flush()
+  check(sprite_at and math.abs(sprite_at[1] - (120 + 6.5)*sx) < 1e-6 and math.abs(sprite_at[2] - (90 - 4)*sy) < 1e-6,
+    'its sprite is drawn in the pass, following the camera')
+  check(#full_res_character_draws == 0, 'and nothing left queued')
+  -- a swarmer's sprite: queued as before, at world_to_screen, the camera ignored
+  lg.push(); lg.translate(6.5, -4)
+  full_res_character_draws = {}
+  sprite_at = nil
+  sprite_enemy('regular_enemy'):draw()
+  lg.pop()
+  check(#full_res_character_draws >= 1 and sprite_at == nil, 'a swarmer\'s sprite is queued the old way')
+  local q2 = full_res_character_draws; full_res_character_draws = {}
+  for _, fn in ipairs(q2) do fn() end
+  check(sprite_at and sprite_at[1] == 120*sx and sprite_at[2] == 90*sy and math.abs(sprite_at[3] - (14/16)*sx) < 1e-9, 'at world_to_screen, unchanged')
+  -- at rest, the two paths put a special's sprite on the same pixel at the same size
+  full_res_character_draws = {}
+  VFX.full_res_specials = false
+  sprite_enemy('special_enemy'):draw()
+  q2 = full_res_character_draws; full_res_character_draws = {}
+  for _, fn in ipairs(q2) do fn() end
+  local old_at = sprite_at
+  VFX.full_res_specials = true
+  sprite_enemy('special_enemy'):draw()
+  flush()
+  check(math.abs(sprite_at[1] - old_at[1]) < 1e-6 and math.abs(sprite_at[2] - old_at[2]) < 1e-6 and math.abs(sprite_at[3]*sx - old_at[3]) < 1e-6,
+    'with the camera at rest the sprite lands where it did, the same size')
+  VFX.full_res_projectiles = false
+
+  for name, fn in pairs(real) do graphics[name] = fn end
+  graphics.line = real[ 'line' ]
+  full_res_character_draws = nil
+  love.graphics = nil
+end
+
 print('vfx_smoke: ' .. passed .. ' checks passed, ' .. draws .. ' draw calls checked')

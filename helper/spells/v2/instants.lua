@@ -208,6 +208,8 @@ function ArrowProjectile:hit_target(target)
 end
 
 function ArrowProjectile:draw()
+  -- drawn at window resolution when on (vfx/vfx.lua Full_Res)
+  if Full_Res and Full_Res(self, 'draw', 'full_res_projectiles') then return end
   -- Draw an arrow shape
   graphics.push(self.x, self.y, self.r, 1, 1)
   
@@ -373,11 +375,32 @@ function DamageArc:get_line()
 
 end
 
+-- Whether a body of radius body_r at (px, py) touches the arc as it is
+-- drawn: within the arc's sweep (angle to angle + width, with the body's
+-- own angular size allowed at the ends) and at the arc's radius, give or
+-- take the body. (It was tested against the straight line between the
+-- arc's two ends, which at a large radius lies well inside the drawn curve:
+-- 15 px inside at radius 200.)
+function DamageArc:touches(px, py, body_r)
+  local dx, dy = px - self.x, py - self.y
+  local d = math.sqrt(dx*dx + dy*dy)
+  body_r = body_r or 0
+  if math.abs(d - self.radius) > body_r + 1.5 then return false end
+  if d < 1e-6 then return true end
+  local rel = (math.atan2(dy, dx) - self.angle) % (2 * math.pi)
+  local slack = math.min(math.pi, body_r / math.max(d, 1))
+  return rel <= self.width + slack or rel >= 2 * math.pi - slack
+end
+
 function DamageArc:try_damage()
-  local x1, y1, x2, y2  = self:get_line()
-  local line = Line(x1, y1, x2, y2)
-  
-  local targets = main.current.main:get_objects_in_shape(line, friendly_classes, self.targets_hit)
+  local targets = {}
+  for _, target in ipairs(main.current.main:get_objects_by_classes(friendly_classes)) do
+    if not target.dead and target.hit and not table.contains(self.targets_hit, target) then
+      local shape = target.shape
+      local body_r = shape and (shape.rs or (shape.w and shape.w / 2)) or 5
+      if self:touches(target.x, target.y, body_r) then targets[#targets + 1] = target end
+    end
+  end
 
   for _, target in ipairs(targets) do
     dot1:play{pitch = random:float(0.95, 1.05), volume = 0.7}
@@ -392,6 +415,7 @@ function DamageArc:try_damage()
 end
 
 function DamageArc:draw()
+  if Full_Res and Full_Res(self, 'draw', 'full_res_projectiles') then return end
   graphics.push(self.x, self.y, 0, self.spring.x, self.spring.x)
   graphics.arc( 'open', self.x, self.y, self.radius, self.angle, self.angle + self.width, self.color, 1)
   -- an arcspread band's leading arc, brightened (vfx/vfx.lua)

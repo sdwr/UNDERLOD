@@ -827,6 +827,9 @@ function Enemy:update_move_random()
 end
 
 function Enemy:draw()
+  -- a special enemy or a miniboss: all of this at window resolution when on
+  -- (vfx/vfx.lua VFX.full_res_body)
+  if VFX and VFX.full_res_body and VFX.full_res_body(self) then return end
   if DEBUG_ENEMY_MOVEMENT then
     self:draw_debug_info()
   end

@@ -20,7 +20,8 @@ fns['init_enemy'] = function(self)
     oncast = function() end,
     cast_sound = arcspread_full_sound,
     cast_sound_at_start = true,
-    cast_volume = 0.8,
+    -- quiet: it casts every 3 s, and there can be three of them
+    cast_volume = 0.22,
 
     instantspell = true,
 
@@ -42,12 +43,33 @@ fns['init_enemy'] = function(self)
   table.insert(self.attack_options, arcspread)
 end
 
-fns['draw_enemy'] = function(self)
-  local animation_success = self:draw_animation()
-
-  if not animation_success then
-    self:draw_fallback_animation()
+-- Its own drawn body, in place of the slime sprite: a square core with a
+-- dark eye and four emitter blocks, one for each band of arcs it throws,
+-- and a pip in each corner. Rectangles only, read from x and y (and the
+-- colour given), so the marker it comes up under can draw it rising.
+fns['draw_body'] = function(self, color, grow, line_width)
+  local x, y, g = self.x, self.y, grow or 0
+  if line_width then
+    graphics.rectangle(x, y, 20 + 2*g, 20 + 2*g, 0, 0, color, line_width)
+    return
   end
+  -- the four emitters
+  graphics.rectangle(x, y - 8, 6, 4, 0, 0, color)
+  graphics.rectangle(x, y + 8, 6, 4, 0, 0, color)
+  graphics.rectangle(x - 8, y, 4, 6, 0, 0, color)
+  graphics.rectangle(x + 8, y, 4, 6, 0, 0, color)
+  -- the corner pips
+  graphics.rectangle(x - 7, y - 7, 2, 2, 0, 0, color)
+  graphics.rectangle(x + 7, y - 7, 2, 2, 0, 0, color)
+  graphics.rectangle(x - 7, y + 7, 2, 2, 0, 0, color)
+  graphics.rectangle(x + 7, y + 7, 2, 2, 0, 0, color)
+  -- the core and its eye
+  graphics.rectangle(x, y, 10, 10, 0, 0, color)
+  graphics.rectangle(x, y, 4, 4, 0, 0, bg[0])
+end
+
+fns['draw_enemy'] = function(self)
+  self:draw_fallback_animation()
 end
  
 enemy_to_class['arcspread'] = fns

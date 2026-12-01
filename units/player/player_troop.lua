@@ -88,8 +88,25 @@ end
 function Troop:follow_mouse()
   -- If not, continue moving towards the mouse.
   if self.being_knocked_back then return end
-  if self:distance_to_mouse() > 10 then
-    self:seek_mouse(SEEK_DECELERATION, SEEK_WEIGHT * 3)
+  if TROOP_COLLISION and TROOP_SETTLE_AT_CURSOR and self:cursor_reached() then
+    -- At the cursor, or packed against a teammate that is: brake to a stop
+    -- instead of coasting on and pushing into the others.
+    local vx, vy = self:get_velocity()
+    if math.length(vx, vy) > 1 then
+      self:add_deceleration(TROOP_SETTLE_BRAKE_WEIGHT)
+    else
+      self:set_velocity(0, 0)
+    end
+    return
+  end
+  -- With troop collision on, they ease in: the seek starts slowing from
+  -- about 30 px out (TROOP_FOLLOW_ARRIVE) and carries on to a small dead
+  -- zone, so they glide up to the cursor instead of sailing past it. Off,
+  -- the old seek and its 10 px dead zone.
+  local dead_zone = TROOP_COLLISION and TROOP_FOLLOW_DEAD_ZONE or 10
+  local arrive = TROOP_COLLISION and TROOP_FOLLOW_ARRIVE or SEEK_DECELERATION
+  if self:distance_to_mouse() > dead_zone then
+    self:seek_mouse(arrive, SEEK_WEIGHT * 3)
     self:wander(TROOP_WANDER_RADIUS, TROOP_WANDER_DISTANCE, TROOP_WANDER_JITTER)
     self:rotate_towards_velocity(1)
   else
@@ -187,10 +204,38 @@ function Troop:update(dt)
     self:update_ai_logic()
   end
 
+  -- Movement: the rally point, spacing, and following the cursor (a frozen
+  -- unit is not in a state that moves).
+  self:update_movement(dt)
+
+  -- If the unit is in the middle of casting an ability.
+  if self.state == unit_states['casting'] then
+    if self.castObject then
+      if Helper.Unit:target_out_of_range(self, self.castObject.target) then
+        self:cancel_cast()
+      end
+    end
+  end
+
+  self:apply_idle_brake()
+
+  -- ===================================================================
+  -- 3. FINAL PHYSICS AND POSITIONING (These also always run)
+  -- ===================================================================
+
+  self.r = self:get_angle()
+  self.attack_sensor:move_to(self.x, self.y)
+end
+
+-- A troop's steering for the frame: towards the rally point, spacing from
+-- the other troops, and following the cursor while M1 is held.
+function Troop:update_movement(dt)
+  self:update_body_contact()
+
   --dont need to check if following, because m1 cancels the rally point
   if table.contains(unit_states_can_rally, self.state) then
     if self.rallying and self.target_pos then
-      if not Helper.Unit:in_range_of_rally_point(self) then
+      if not self:rally_point_reached() then
         self:rally_to_point()
       end
     end
@@ -200,46 +245,22 @@ function Troop:update(dt)
     self:do_automatic_movement()
   end
 
-
-
-  -- PRIORITY 1: Uninterruptible States
-  -- If a unit is frozen, it can't do anything else.
-  if self.state == unit_states['frozen'] then
-      -- The logic that takes the unit *out* of these states (like a timer)
-      -- is handled elsewhere.
-      -- We do nothing else here.
-
-  -- PRIORITY 2: Player-Commanded States
   -- If the unit is actively following the mouse.
-  elseif self.state == unit_states['following'] then
-
-      -- self:cancel_cast()
-      -- self:clear_my_target()
-      -- self:clear_assigned_target()
-
-      -- Check if we should STOP following.
-      if input['m1'].released then
-          Helper.Unit:set_state(self, unit_states['idle'])
-      else
-        self:follow_mouse()
-
-      end
-
-  -- PRIORITY 3: Action States (Busy States)
-  -- If the unit is in the middle of casting an ability.
-  elseif self.state == unit_states['casting'] then
-
-    if self.castObject then
-      if Helper.Unit:target_out_of_range(self, self.castObject.target) then
-        self:cancel_cast()
-      end
+  if self.state == unit_states['following'] then
+    -- Check if we should STOP following.
+    if input['m1'].released then
+      Helper.Unit:set_state(self, unit_states['idle'])
+    else
+      self:follow_mouse()
     end
   end
+end
 
-  -- Light idle brake: troops at rest (no active movement driver) get a small
-  -- deceleration so they don't coast far past the cursor after M1 release,
-  -- but still glide visibly. Only zeroes the velocity below a 1-unit/sec
-  -- floor to prevent perpetual physics jitter.
+-- Light idle brake: troops at rest (no active movement driver) get a small
+-- deceleration so they don't coast far past the cursor after M1 release,
+-- but still glide visibly. Only zeroes the velocity below a 1-unit/sec
+-- floor to prevent perpetual physics jitter.
+function Troop:apply_idle_brake()
   local can_brake =
     self.state ~= unit_states['following']
     and not self.rallying
@@ -254,13 +275,125 @@ function Troop:update(dt)
       self:set_velocity(0, 0)
     end
   end
+end
 
-  -- ===================================================================
-  -- 3. FINAL PHYSICS AND POSITIONING (These also always run)
-  -- ===================================================================
+-- ===================================================================
+-- Collision between troops (TROOP_COLLISION). Each troop gets a second,
+-- round fixture (tag 'troop_body', made in Arena:init_physics) that
+-- collides with other troops' only; the troop's own box keeps every other
+-- contact (walls, enemies, projectiles) as it was.
+-- ===================================================================
 
-  self.r = self:get_angle()
-  self.attack_sensor:move_to(self.x, self.y)
+-- Adds the round body. Called while the troop's physics are set up, before
+-- its mass is set (a new fixture resets the body's mass). Only in a world
+-- that has the 'troop_body' tag (the arena's).
+function Troop:add_body_fixture()
+  if not TROOP_COLLISION or self.ghost then return end
+  local tags = self.group and self.group.collision_tags
+  if not (tags and tags['troop_body'] and self.body) then return end
+  local shape = love.physics.newCircleShape(TROOP_BODY_RADIUS)
+  self.body_fixture = love.physics.newFixture(self.body, shape)
+  self.body_fixture:setUserData(self.id)
+  self.body_fixture:setCategory(tags['troop_body'].category)
+  self.body_fixture:setMask(unpack(tags['troop_body'].masks))
+  self.body_fixture:setFriction(TROOP_BODY_FRICTION)
+  self.body_fixture:setRestitution(TROOP_BODY_RESTITUTION)
+  self.body_contact = true
+end
+
+-- A troop being launched or knocked back (also the walk-in at a level's
+-- start) passes through its teammates, so it neither shoves them nor is
+-- stopped by them.
+function Troop:update_body_contact()
+  if not self.body_fixture or not self.body then return end
+  if self.body_fixture.isDestroyed and self.body_fixture:isDestroyed() then return end
+  local on = not (self.being_knocked_back or self.is_launching or self.dead)
+  if on == self.body_contact then return end
+  self.body_contact = on
+  local tags = self.group.collision_tags
+  if on then
+    self.body_fixture:setMask(unpack(tags['troop_body'].masks))
+  else
+    local all = {}
+    for _, t in pairs(tags) do table.insert(all, t.category) end
+    self.body_fixture:setMask(unpack(all))
+  end
+end
+
+-- Whether this troop, or a teammate it touches (directly or through other
+-- touching teammates) that also passes `moving`, passes `arrived`. A packed
+-- group round a point counts as there when one of it is.
+function Troop:touching_teammate_that(moving, arrived)
+  if arrived(self) then return true end
+  local team = Helper.Unit.teams and Helper.Unit.teams[self.team]
+  if not team then return false end
+  local reach = 2*TROOP_BODY_RADIUS + TROOP_BODY_TOUCH
+  local seen, queue = {[self] = true}, {self}
+  while #queue > 0 do
+    local troop = table.remove(queue, 1)
+    for _, other in ipairs(team.troops) do
+      if not seen[other] and not other.dead and not other.being_knocked_back and not other.is_launching
+        and moving(other) and math.distance(troop.x, troop.y, other.x, other.y) < reach then
+        if arrived(other) then return true end
+        seen[other] = true
+        table.insert(queue, other)
+      end
+    end
+  end
+  return false
+end
+
+-- Whether this troop has reached its rally point: in range of it, or, with
+-- TROOP_COLLISION, touching a teammate that has. A packed group round the
+-- point stops pushing for it.
+function Troop:rally_point_reached()
+  if not TROOP_COLLISION then return Helper.Unit:in_range_of_rally_point(self) end
+  return self:touching_teammate_that(
+    function(t) return t.rallying and t.target_pos end,
+    function(t) return t.rallying and t.target_pos and Helper.Unit:in_range_of_rally_point(t) end)
+end
+
+-- Whether this following troop is at the cursor (within
+-- TROOP_CURSOR_REACHED px of it, or of the nearest point inside the arena
+-- when the cursor is past a wall) or touching a following teammate that is.
+function Troop:cursor_reached()
+  local mx, my = self.group.camera:get_mouse_position()
+  local arena = main.current and main.current.current_arena
+  if arena and arena.x1 and arena.x2 and arena.y1 and arena.y2 then
+    mx = math.clamp(mx, arena.x1 + TROOP_BODY_RADIUS, arena.x2 - TROOP_BODY_RADIUS)
+    my = math.clamp(my, arena.y1 + TROOP_BODY_RADIUS, arena.y2 - TROOP_BODY_RADIUS)
+  end
+  return self:touching_teammate_that(
+    function(t) return t.state == unit_states['following'] end,
+    function(t) return t.state == unit_states['following'] and math.distance(t.x, t.y, mx, my) <= TROOP_CURSOR_REACHED end)
+end
+
+-- A spot for a new troop at or near x, y that no living teammate's body
+-- covers: the first free one on rings round x, y. Inside the arena if x, y
+-- is.
+function Troop_Free_Spot(troops, x, y)
+  local gap = 2*TROOP_BODY_RADIUS + TROOP_BODY_TOUCH
+  local arena = main and main.current and main.current.current_arena
+  local inside = arena and arena.x1 and x > arena.x1 and x < arena.x2 and y > arena.y1 and y < arena.y2
+  local function free(px, py)
+    if inside then
+      local m = TROOP_BODY_RADIUS
+      if px < arena.x1 + m or px > arena.x2 - m or py < arena.y1 + m or py > arena.y2 - m then return false end
+    end
+    for _, troop in ipairs(troops) do
+      if not troop.dead and math.distance(px, py, troop.x, troop.y) < gap then return false end
+    end
+    return true
+  end
+  if free(x, y) then return x, y end
+  for ring = 1, 6 do
+    for i = 0, 11 do
+      local a = ring + i*math.pi/6
+      local px, py = x + ring*gap*math.cos(a), y + ring*gap*math.sin(a)
+      if free(px, py) then return px, py end
+    end
+  end
+  return x, y
 end
 
 --unused right now
@@ -606,6 +739,9 @@ function Troop:die()
 end
 
 function Troop:on_collision_enter(other, contact)
+  -- Teammates bump bodies (TROOP_COLLISION) and nothing more: no damage,
+  -- launch or sound.
+  if other and other.is_troop then return end
   local x, y = contact:getPositions()
 
   if other:is(Wall) then

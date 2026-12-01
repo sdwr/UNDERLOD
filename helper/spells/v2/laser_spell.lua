@@ -334,6 +334,8 @@ function Laser_Spell:draw()
   if self.unit and self.unit.dead then
       return
   end
+  -- drawn at window resolution when on (vfx/vfx.lua Full_Res)
+  if Full_Res and Full_Res(self, 'draw', 'full_res_lasers') then return end
 
   -- The aiming/charging phase remains the same visually.
   if self.is_charging then

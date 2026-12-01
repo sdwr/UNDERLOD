@@ -413,7 +413,10 @@ function LevelListScreen:draw_tile(L, tile, up)
   local what, what_color = Prestige.level_waves(level) .. ' waves', INK.dim
   if boss then what, what_color = boss, INK.ember
   elseif #new > 0 then
-    what, what_color = 'New: ' .. table.concat(new, ' & '), INK.price
+    -- one or two names fit a tile; more (level 1's swarmer, small archer
+    -- and tank) are counted, and named in the details
+    local names = #new > 2 and (#new .. ' enemies') or table.concat(new, ' & ')
+    what, what_color = 'New: ' .. names, INK.price
     graphics.rectangle(cx, y + 7*u, w*0.36, math.max(2, 3*u), 1.5*u, 1.5*u, ink(INK.point, a))
   end
   local size = math.max(10, math.min(14*u, h*0.11))

@@ -278,13 +278,13 @@ check(texts['Levels'] and texts['Pick a level, spend your points on the tree, an
 for i = 1, #PRESTIGE_LEVELS do check(texts[tostring(i)], 'place ' .. i .. ' has a tile') end
 check(texts['20'] and not texts['21'], 'twenty tiles')
 check(texts['Stompy'] and texts['Dragon'] and texts['3 waves'], 'boss tiles say their boss, combination tiles their waves')
-check(texts['New: Laser'] and texts['New: Swarmer pack & Tank'] and texts['New: Sprayer'] and not texts['New: Pulse walker'] and texts['New: Small archer'] and texts['New: Arcspread'] and not texts['New: Sniper'] and not texts['New: Crossing pack'], 'introduction tiles say what they bring')
+check(texts['New: Laser'] and texts['New: 3 enemies'] and texts['New: Pulsar'] and texts['New: Swarmer pack'] and texts['New: Sprayer'] and not texts['New: Pulse walker'] and not texts['New: Small archer'] and texts['New: Arcspread'] and not texts['New: Sniper'] and not texts['New: Crossing pack'], 'introduction tiles say what they bring')
 check(screen.selected == 1 and Prestige.run and Prestige.run.level == 1 and Prestige.run.points == nil and not Prestige.run.started, 'place 1 is selected')
-check(texts['Level 1'] and texts['Tank, Swarmer pack'] and texts['0'] and texts[' points'] and texts['0 / 40 xp'] and texts['Start level'], 'the panel shows the level, what it sends, the points (none on a fresh save), the XP bar and Start level')
+check(texts['Level 1'] and texts['Swarmer, Tank, Small archer'] and texts['0'] and texts[' points'] and texts['0 / 40 xp'] and texts['Start level'], 'the panel shows the level, what it sends, the points (none on a fresh save), the XP bar and Start level')
 check(texts['XP x1. First clear: +20 xp.'], 'and what the level pays')
 check(next(saved_run) == nil, 'a selection made for the player is not saved')
 check(texts['Clearing it opens level 2.'], 'the details say what clearing it opens')
-check(texts['New here: Swarmer pack and Tank.'], 'and what the level brings')
+check(texts['New here: Swarmer, Small archer and Tank.'], 'and what the level brings: its three enemies, named in the details')
 local q = {}
 for w = 1, Prestige.level_waves(1) do q[w] = tostring(Prestige.wave_quota(1, w)) end
 check(texts[#q .. ' waves: collect ' .. table.concat(q, ', ', 1, #q - 1) .. ' and ' .. q[#q] .. ' cores.'], 'and what its waves ask')
@@ -388,7 +388,7 @@ end
 click(2)
 check(screen.selected == 2 and Prestige.run.level == 2 and Prestige.points() == 0 and Prestige.has('frost') and texts['Level 2'], 'place 2 is selected, with the same tree')
 frame(60)
-check(texts['Swarmer, Tank'] and texts['New here: Swarmer.'], 'its roster line, and what it brings')
+check(texts['Swarmer, Tank, Pulsar'] and texts['New here: Pulsar.'], 'its roster line, and what it brings: the pulsar')
 check(texts['XP x1.06. First clear: +21 xp.'], 'level 2 pays a little more')
 give(3)
 click_node('spread_b0'); check(Prestige.points() == 2, 'a node is bought there')

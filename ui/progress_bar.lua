@@ -119,9 +119,13 @@ function ProgressBar:draw()
     -- left end
     local color = self.hud.mode == 'miniboss' and self.miniboss_label_color or self.quota_color
     color.a = a
-    local text = self.hud.text
-    local w = pixul_font:get_text_width(text)
-    graphics.print_centered(text, pixul_font, self.x - self.shape.w/2 - 8 - w/2, self.y, 0, 1, 1, nil, nil, color)
+    -- the count beside the bar is only for a miniboss (its name): the core
+    -- count ("7/20") is not drawn, the bar says it
+    local text = self.hud.mode ~= 'cores' and self.hud.text or nil
+    if text then
+      local w = pixul_font:get_text_width(text)
+      graphics.print_centered(text, pixul_font, self.x - self.shape.w/2 - 8 - w/2, self.y, 0, 1, 1, nil, nil, color)
+    end
   end
 end
 

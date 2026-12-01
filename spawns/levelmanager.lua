@@ -30,10 +30,15 @@ end
 -- A slot is 'swarmer' (the chasing swarm, kept at Prestige.swarm_cap: the
 -- setpoint times PRESTIGE_SWARM_ALIVE.base times the wave's scale), any
 -- enemy type by name (tank, small_archer, mortar, dart, ...: kept at
--- Prestige.slot_cap, floor(setpoint * the wave's scale), refilled as they
--- die), or 'special' (a random type from special_pool, counted over that
+-- Prestige.wave_slot_cap: floor(setpoint * the wave's scale), refilled as
+-- they die, and on a level's last ordinary wave at least one more than on
+-- wave 1, so the last wave always has more special enemies; 1 gives 1, 1
+-- and 2), or 'special' (a random type from special_pool, counted over that
 -- pool). A fractional setpoint grows a slot over the three waves (1.6: 1, 1
--- and 2 alive; 2.6: 2, 2 and 3). Other keys:
+-- and 2 alive; 2.6: 2, 2 and 3). A wave with more specials than its
+-- opening (PRESTIGE_SPECIAL_OPENING: 3 on levels 1-10, 4 after) sends that
+-- many at its start and the rest two every 3 s (SpawnManager:slot_allowance).
+-- Other keys:
 --   groups   - {type = n}: how many of a type come at once (default
 --              Special_Cadence_Group_Size: roaches 2-3, linkers 2, others 1).
 --   crossing - packs of swarmers: tight, slow bunches, bigger than the
@@ -50,42 +55,73 @@ end
 -- level's full rationale and arithmetic.
 LEVEL_SPAWN_POOLS = {
   -- ------------------------------------------------ introductions, 1-5
-  -- 1. Swarmers come as tight, slow bunches (25 px/s, half a loose
-  -- swarmer's pace) that track the party, and one slow, armoured tank comes
-  -- up on the stage and walks at it. Nothing gets away, so no cores are lost: learn to focus fire on a
-  -- bunch while backing away from it, and walk over the cores.
-  -- Waves: packs of 8-12 (9-14, 11-16) every ~9 s while the whole pack fits,
-  -- 18/20/23 pack members alive at most; a tank.
+  -- 1. The first level, on a fresh save with no points: loose swarmers,
+  -- small archers and a tank, the three things everything after builds on.
+  -- Swarmers (35 hp, three arrows, one core; 50 px/s, half the Archer's
+  -- pace) chase and bite; the small archer (56 hp, five arrows, five cores)
+  -- comes up on the stage away from the party and shoots the nearest troop
+  -- every 3 s, stepping in between shots; the tank (77 hp, six arrows, five
+  -- cores; 12 px/s) comes up and walks at the party and bumps. Kite the
+  -- swarm, walk out to the archer, focus the tank. Wave 3 adds a second (the last wave has one more of each special).
+  -- Alive: 4, 5, 5 swarmers; 1, 1, 2 small archers; 1, 1, 2 tanks.
+  -- To the quota at 99 dps (three Archers, no points): wave 1 about 9
+  -- kills, 440 effective hp, 4 s of shooting; wave 2 about 13 kills, 640
+  -- hp, 6 s; wave 3 about 13 kills, 730 hp, 7 s.
+  -- Coming in, at x1.3 enemy damage, through a troop's armour 25 (x0.8),
+  -- against 3 x 125 hp: a small archer's bolt 13 (10.4), one every 3 s:
+  -- 3.5 dps if every bolt lands (70 px/s, seen from 110 px or more, so most
+  -- can be walked out of); a swarmer's bite 6.5 (5.2) every 0.5 s: 10.5 dps
+  -- for each one on a troop; the tank's bump 20, then it stands 0.8 s and
+  -- walks on at 12 px/s, so it lands only on a party that stands still.
+  -- Wave 1 is 4 swarmers, an archer and the tank: about 15 s, perhaps 50-100
+  -- of 375 hp lost (two or three bolts, a few bites). Wave 3 is 5 swarmers,
+  -- two archers and two tanks: 7 dps of bolts if they land, two slow bodies
+  -- to walk round (a bump is 20 only if the party stands), about 25 s:
+  -- perhaps 175-275 lost, healed by the blast after each wave.
   [1] = {
     spawn_director = {
-      setpoints = { tank = 1 },
-      crossing = { mode = 'chase', packs = 1.5, every = 9, first = 0.3 },
+      setpoints = { swarmer = 12, small_archer = 1.6, tank = 1 },
     },
   },
-  -- 2. Loose swarmers at full speed, from every side, with the tank met on
-  -- level 1: kite (they are half the Archer's speed), focus the tank.
-  -- Waves: 5, 6, 7 swarmers and a tank.
+  -- 2. The pulsar, with loose swarmers and a tank. It comes up on the stage
+  -- (one alive at a time: a slot, refilled through its telegraph when
+  -- killed) and stands where it rose, firing four shots at once along the
+  -- compass every 2.5 s after a 0.8 s cast, cardinals then diagonals in turn
+  -- (26 a shot, 20.8 through armour; 75 px/s; 14 x 5). Nothing is aimed:
+  -- stand off its lines, then walk in on a diagonal while the cardinals fly.
+  -- 268.8 hp (280 x 0.5 x 1.92), twenty-one arrows, ten cores, big to Giant
+  -- slayer. The swarm keeps the party moving across the lines and the tank
+  -- (level 1's) walks it into them. A slot rather than a one-shot special:
+  -- the lesson is on the field the whole wave, and its ten cores make it
+  -- the target worth walking to. Alive: 5, 6, 7 swarmers; 1, 1, 2 pulsars
+  -- (two on the last wave, crossing their lines); 1, 1, 2 tanks.
+  -- Wave 1 about 7 kills, 610 effective hp, 6 s at 99 dps; wave 2 about 11
+  -- kills, 860 hp, 9 s; wave 3 about 11 kills, 1080 hp, 11 s.
   [2] = {
     spawn_director = {
-      setpoints = { swarmer = 15, tank = 1 },
+      setpoints = { swarmer = 15, pulsar = 1, tank = 1 },
     },
   },
-  -- 3. The small archer: the first enemy that hurts from a distance. It
-  -- comes up on the stage away from the party, posts up there and steps
-  -- toward the middle
-  -- between shots (one every 3 s, at the nearest troop), so it comes to the
-  -- party slowly and its shots ask for nothing but a choice of target. A
-  -- thin swarm (2) presses meanwhile: kill the archer, which has the cores
-  -- (five for five arrows), or the swarm that is on you. Waves: 4, 5, 5
-  -- swarmers; 1, 2, 2 small archers.
+  -- 3. Chasing packs, small archers and a tank. The swarmer comes as tight,
+  -- slow bunches (8-12; 25 px/s, half a loose swarmer's pace) that hunt the
+  -- party and never leave, while small archers (1) shoot from where they
+  -- rose and a tank (1) walks in: backing away from a pack walks into an
+  -- archer's line, and walking out to an archer means going round a pack
+  -- and the tank. No new enemy, a new form of one; the pulsar sits this out
+  -- so the push and the poke are the lesson. Alive: packs of 8-12 (9-14,
+  -- 11-16) every ~9 s while the whole pack fits, 18, 20, 23 pack members at
+  -- most; 1, 1, 2 small archers; 1, 1, 2 tanks. Wave 1 about 14 kills, 570
+  -- effective hp, 6 s at 99 dps; wave 2 about 20.5 kills, 810 hp, 8 s; wave
+  -- 3 about 23 kills, 950 hp, 10 s.
   [3] = {
     spawn_director = {
-      setpoints = { swarmer = 12, small_archer = 1.75 },
+      setpoints = { small_archer = 1.6, tank = 1 },
+      crossing = { mode = 'chase', packs = 1.5, every = 9, first = 0.3 },
     },
   },
   -- 4. The laser: it comes up out of the ground at least 110 px from the
   -- party and stays where it rose, beaming down a line that locks 1.5 s
-  -- before it fires. The swarm and tanks of levels 1-2 press meanwhile; the
+  -- before it fires. The swarm and tanks of level 1 press meanwhile; the
   -- lasers are the cores worth having and, unlike the archer, will never
   -- come to you. Waves: 4, 5, 5 swarmers; 1, 1, 2 tanks; 1, 1, 2 lasers.
   [4] = {
@@ -96,12 +132,14 @@ LEVEL_SPAWN_POOLS = {
   -- 5. The mortar: it keeps its distance and lobs one to three shells round a troop
   -- every 6.5 s, each seen in flight and marked on the ground before it
   -- lands. A thin loose swarm keeps the party moving, which is the answer to
-  -- the shells too. Waves: 4, 5 swarmers; 1, 1 mortars. Wave 3 is the Great
-  -- Mortar (PRESTIGE_MINIBOSS_WAVES), with only three loose swarmers: the
-  -- shells are the fight, and the swarmers keep the party from standing.
+  -- the shells too, and a tank (1; 92 hp, seven arrows) walks the party
+  -- into them. Waves: 4, 5 swarmers; 1, 1 mortars; 1, 1 tanks (about 7.5
+  -- and 11.5 kills, 7 and 10 s at 99 dps). Wave 3 is the Great Mortar
+  -- (PRESTIGE_MINIBOSS_WAVES), with only three loose swarmers: the shells
+  -- are the fight, and the swarmers keep the party from standing.
   [5] = {
     spawn_director = {
-      setpoints = { swarmer = 12, mortar = 1.6 },
+      setpoints = { swarmer = 12, mortar = 1.6, tank = 1 },
     },
   },
   -- ------------------------------------------------ combinations, 6-9
@@ -126,8 +164,8 @@ LEVEL_SPAWN_POOLS = {
   -- Step off the line, cut a pack, walk to the laser in a gap. The tank is
   -- cheap cores (five for nine arrows), so the quota fills no slower. Waves:
   -- packs of 7-10 (8-11, 9-13) every ~6 s, 29/34/39 crossing at most (x1.1
-  -- alive on this level; it was 27/31/35); 1, 2, 2 lasers (1, 1, 2); a
-  -- tank.
+  -- alive on this level; it was 27/31/35); 1, 2, 2 lasers (1, 1, 2); 1, 1,
+  -- 2 tanks.
   [7] = {
     spawn_director = {
       setpoints = { laser = 1.6, tank = 1 },
@@ -160,49 +198,54 @@ LEVEL_SPAWN_POOLS = {
   -- 10 is Stompy.
   -- ------------------------------------------------ introductions, 11-15
   -- 11. The splitter: a big body that bursts into three swarmers when it
-  -- dies. A thin swarm (2) around it; pop it away from the party, not on top
-  -- of it. Waves (x1.3 alive on this level): 5, 6, 7 swarmers (4, 5, 5);
-  -- 2, 2, 2 splitters (1, 1, 2).
+  -- dies. A thin swarm (2) and a tank (1; 135 hp, eleven arrows) around it;
+  -- pop it away from the party, not on top of it. Waves (x1.3 alive on this
+  -- level): 5, 6, 7 swarmers (4, 5, 5); 2, 2, 3 splitters (1, 1, 2); 1, 1, 2
+  -- tanks.
   [11] = {
     spawn_director = {
-      setpoints = { swarmer = 12, splitter = 1.6 },
+      setpoints = { swarmer = 12, splitter = 1.6, tank = 1 },
     },
   },
   -- 12. The dart: it locks onto the nearest troop, cuts through the swarm
   -- and explodes before it touches (no cores if it does). Cheap cores and
-  -- the threat at once: shoot the darts first. Waves (x1.35 alive on this
-  -- level): 5, 6, 7 swarmers (4, 5, 5); 2, 2, 3 darts (1, 2, 2).
+  -- the threat at once: shoot the darts first, while a tank (1; 135 hp)
+  -- walks in. Waves (x1.35 alive on this level): 5, 6, 7 swarmers (4, 5,
+  -- 5); 2, 2, 3 darts (1, 2, 2); 1, 1, 2 tanks.
   [12] = {
     spawn_director = {
-      setpoints = { swarmer = 12, dart = 1.75 },
+      setpoints = { swarmer = 12, dart = 1.75, tank = 1 },
     },
   },
-  -- 13. The arcspread, with no swarmers: it walks to range and every 3 s
-  -- looses four arcs in a ring (a quarter-turn apart, each an eighth of a
-  -- circle wide) that grow outward at 40 px/s for 10 s, so about three
-  -- rings are in the air from each arcspread, 120 px apart; a troop an arc
-  -- touches takes 26 (21 through armour). The answer is to stand in a gap
-  -- as the ring passes, not to run from it. Tanks (1) come up and walk in to bump, so
-  -- the gap has to be found while slow bodies close in; nothing else is on
-  -- the field to muddle the rings. The tanks are the cores (five for twelve
-  -- arrows), the arcspread five for twenty-two. Waves (x1.4 alive on this
-  -- level): 3, 4, 4 tanks (2, 2, 3); 2, 2, 2 arcspreads (1, 1, 2), so about
-  -- six rings in the air. Wave 1: 4 kills, 1020 effective hp, 10 s at 99
-  -- dps; wave 3: 7 kills, 1760, 18 s (the quota is the same; more alive
-  -- makes it come faster).
+  -- 13. The arcspread: it walks to range and every 3 s looses four arcs in
+  -- a ring (a quarter-turn apart, each an eighth of a circle wide) that grow
+  -- outward at 40 px/s for 10 s, so about three rings are in the air from
+  -- each arcspread, 120 px apart; a troop an arc touches takes 26 (21
+  -- through armour). The answer is to stand in a gap as the ring passes,
+  -- not to run from it. Tanks (1) come up and walk in to bump, so the gap
+  -- has to be found while slow bodies close in. The third type is a thin
+  -- swarm, as thin as a swarm gets (setpoint 6: PRESTIGE_SWARM_MIN's 3, 4 on
+  -- wave 3): it was left out so the rings read, and three swarmers press
+  -- without crowding them, where a small archer's bolts would be a second
+  -- pattern of shots to read across the rings. The tanks are the cores
+  -- (five for twelve arrows), the arcspread five for twenty-two. Waves (x1.4
+  -- alive on this level): 3, 4, 4 tanks (2, 2, 3); 2, 2, 3 arcspreads (1,
+  -- 1, 2), so about six rings in the air; 3, 3, 4 swarmers. Wave 1: about 6
+  -- kills, 1060 effective hp, 11 s at 99 dps; wave 3: about 11 kills, 1850,
+  -- 19 s.
   [13] = {
     spawn_director = {
-      setpoints = { tank = 2.6, arcspread = 1.6 },
+      setpoints = { tank = 2.6, arcspread = 1.6, swarmer = 6 },
     },
   },
-  -- 14. The roach, with no swarmers: pairs that shoot bolts at 80 px, just
-  -- inside the Archer's 95, and walk slower than it; tanks (1) fill the
-  -- field. Shoot from the edge of their range and keep moving. Waves (x1.45
-  -- alive on this level): 3, 4, 4 roaches (in pairs; 2, 2, 3); 2, 2, 3 tanks
-  -- (1, 1, 2).
+  -- 14. The roach: pairs that shoot bolts at 80 px, just inside the
+  -- Archer's 95, and walk slower than it; tanks (1) fill the field and a
+  -- thin swarm (setpoint 6: 3, 3, 4) presses. Shoot from the edge of their
+  -- range and keep moving. Waves (x1.45 alive on this level): 3, 4, 4
+  -- roaches (in pairs; 2, 2, 3); 2, 2, 3 tanks (1, 1, 2); 3, 3, 4 swarmers.
   [14] = {
     spawn_director = {
-      setpoints = { roach = 2.6, tank = 1.6 },
+      setpoints = { roach = 2.6, tank = 1.6, swarmer = 6 },
       groups = { roach = 2 },
     },
   },
@@ -210,16 +253,17 @@ LEVEL_SPAWN_POOLS = {
   -- shooting, a small projectile every 0.35 s at a random angle (65 px/s, 21
   -- a hit). Nothing is aimed: the stream is densest beside it and thins with
   -- distance, so the answer is to keep away from it and watch the gaps. The
-  -- chasing packs of level 1 push the party back, and backing away has to
-  -- find a gap in two streams while the packs close: the push and the hazard
-  -- together. Waves (x1.5 alive on this level): packs as level 1 but of
-  -- 12-18 (14-21), 27/31 at most; 2, 2 sprayers. Wave 3 is the Great Sprayer
+  -- chasing packs of level 3 push the party back, and backing away has to
+  -- find a gap in two streams while the packs close and a tank (1; 154 hp)
+  -- walks in: the push and the hazard together. Waves (x1.5 alive on this
+  -- level): packs as level 3 but of 12-18 (14-21), 27/31 at most; 2, 2
+  -- sprayers; 1, 1 tanks. Wave 3 is the Great Sprayer
   -- (PRESTIGE_MINIBOSS_WAVES: two streams, larger shots), with only three
   -- loose swarmers: no packs, so the fight is keeping a distance and reading
   -- its stream while shooting it.
   [15] = {
     spawn_director = {
-      setpoints = { sprayer = 1.6 },
+      setpoints = { sprayer = 1.6, tank = 1 },
       crossing = { mode = 'chase', packs = 1.5, every = 9, first = 0.3 },
     },
   },
@@ -249,17 +293,18 @@ LEVEL_SPAWN_POOLS = {
   -- 18. An arcspread (13), darts (12) and re-entering crossing packs (as on
   -- 7): rings and lanes. Cut the packs' path while slipping between the
   -- arcs, and shoot the dart that comes through the pack. One arcspread on
-  -- every wave, not up to two: its rings every 3 s (about three in the air)
-  -- are enough over the crossing swarmers; two would leave no gap to stand
-  -- in; the waves grow by the packs
-  -- and the darts. Waves (x1.65 alive on this level): packs of 10-15 (11-17,
-  -- 13-20) every ~6 s, 44/51/58 crossing at most (27/31/35); an arcspread;
-  -- 2, 3, 3 darts (1, 1, 2). Wave 1: about 16 kills, 1510 effective hp, 15 s
-  -- at 99 dps; wave 3: about 29 kills, 2660, 27 s.
+  -- waves 1 and 2 (its rings every 3 s, about three in the air, are enough
+  -- over the crossing swarmers), two on the last wave, as every level's
+  -- last wave has one more of each special: that wave is the one with
+  -- little gap to stand in. Waves (x1.65 alive on this level): packs of
+  -- 10-15 (11-17, 13-20) every ~6 s, 44/51/58 crossing at most (27/31/35);
+  -- 1, 1, 2 arcspreads; 2, 3, 3 darts (1, 1, 2). Wave 1: about 16 kills,
+  -- 1510 effective hp, 15 s at 99 dps; wave 3: about 27 kills, 2690, 27 s.
   [18] = {
     spawn_director = {
-      -- (0.61: one arcspread alive on every wave once the level's x1.65 is
-      -- on: 0.61 x 1.65 = 1.01, x 1.3225 on wave 3 = 1.33)
+      -- (0.61: one arcspread on waves 1 and 2 with the level's x1.65: 0.61
+      -- x 1.65 = 1.01, x 1.3225 on wave 3 = 1.33, raised to 2 there by the
+      -- last-wave rule, Prestige.wave_slot_cap)
       setpoints = { arcspread = 0.61, dart = 1.6 },
       crossing = { size = {6, 9}, every = 6, first = 0.3, packs = 3, reenter = true, aim = 'center' },
     },
@@ -285,9 +330,9 @@ LEVEL_SPAWN_POOLS = {
 -- every combination level at least three types (Level_Type_Count);
 -- tests/level_design.lua checks all three.
 LEVEL_INTRODUCES = {
-  [1] = {'swarmer_pack', 'tank'},
-  [2] = {'swarmer'},
-  [3] = {'small_archer'},
+  [1] = {'swarmer', 'small_archer', 'tank'},
+  [2] = {'pulsar'},
+  [3] = {'swarmer_pack'},
   [4] = {'laser'},
   [5] = {'mortar'},
   [11] = {'splitter'},
@@ -351,8 +396,8 @@ BENCHED_LEVEL_POOLS = {
       {type = 'spawner', at = 0.25},
     },
   },
-  -- Small archers and a pulsar behind a thin swarm (level 3 is this without
-  -- the pulsar). Small archers come up
+  -- Small archers and a pulsar behind a thin swarm (levels 1 and 2 bring
+  -- these apart). Small archers come up
   -- away from the party and creep in between shots; a pulsar parks once a wave and
   -- fires compass volleys. Waves: 4, 5, 5 swarmers; 1, 2, 2 archers; a
   -- pulsar at 40% of each quota.

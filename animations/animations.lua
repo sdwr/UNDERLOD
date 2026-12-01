@@ -930,7 +930,7 @@ enemy_type_to_size = {
   ['shooter'] = 'regular',
   ['goblin_archer'] = 'regular',
   ['archer'] = 'special',
-  ['small_archer'] = 'regular',
+  ['small_archer'] = 'regular_big',
   ['brute'] = 'special',
   ['orb'] = 'special',
   ['pulsar'] = 'pulsar',
@@ -965,7 +965,7 @@ enemy_type_to_size = {
   ['drone_carrier'] = 'special',
   ['linker'] = 'special',
   ['dart'] = 'special',
-  ['sprayer'] = 'large',
+  ['sprayer'] = 'pulsar',
 
   -- Minibosses
   ['bigstomper'] = 'huge',

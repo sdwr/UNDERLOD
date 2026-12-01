@@ -132,13 +132,10 @@ function shared_draw(draw_action)
     draw_action()
     if flashing then graphics.rectangle(gw/2, gh/2, gw, gh, nil, nil, flash_color) end
   end)
-
-  full_res_character_canvas:draw_to(function()
-    for i, drawFn in ipairs(full_res_character_draws) do
-      drawFn()
-    end
-    full_res_character_draws = {}
-  end)
+  -- what the drop shadow is made from: the game canvas, plus any body
+  -- queued for the full-res layer (vfx/vfx.lua)
+  local shadow_source = main_canvas
+  if VFX and VFX.full_res_shadow_source then shadow_source = VFX.full_res_shadow_source(main_canvas) or main_canvas end
 
   main_effects_canvas:draw_to(function()
     for i, drawFn in ipairs(main_after_characters) do
@@ -149,6 +146,16 @@ function shared_draw(draw_action)
       table.remove(main_after_characters, i)
     end
   end)
+
+  -- after the effects pass, so a draw queued from it (Full_Res, vfx/vfx.lua)
+  -- lands this frame; it is still composited under the effects below
+  full_res_character_canvas:draw_to(function()
+    for i, drawFn in ipairs(full_res_character_draws) do
+      drawFn()
+    end
+    full_res_character_draws = {}
+  end)
+  if VFX and VFX.full_res_flushed then VFX.full_res_flushed() end
   
   full_res_canvas:draw_to(function()
     if not IN_TRANSITION then
@@ -162,7 +169,7 @@ function shared_draw(draw_action)
   shadow_canvas:draw_to(function()
     graphics.set_color(white[0])
     shadow_shader:set()
-    main_canvas:draw2(0, 0, 0, 1, 1)
+    shadow_source:draw2(0, 0, 0, 1, 1)
     shadow_shader:unset()
   end)
 

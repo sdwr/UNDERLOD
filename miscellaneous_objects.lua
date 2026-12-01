@@ -913,6 +913,9 @@ function MortarShell:draw()
     MortarShell.super.draw(self)
     return
   end
+  -- in flight: drawn at window resolution when on (vfx/vfx.lua Full_Res);
+  -- the landing circle and the shadow stay on the ground pass
+  if Full_Res and Full_Res(self, 'draw', 'full_res_projectiles') then return end
   local x, ground_y, height, angle = self:flight_position()
   local y = ground_y - height
   if self.shell_style == 'rock' then

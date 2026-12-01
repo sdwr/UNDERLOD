@@ -353,6 +353,8 @@ function Unit:config_physics_object()
       self:set_as_rectangle(cs, cs,'dynamic', 'ghost')
     else
       self:set_as_rectangle(cs, cs,'dynamic', 'troop')
+      -- the round body that collides with teammates (TROOP_COLLISION)
+      self:add_body_fixture()
     end
 
     self:set_damping(get_damping_by_unit_class(self.class))

@@ -4,7 +4,9 @@
 -- drawing and sound stubbed. It once never shot: Unit:calculate_stats (run
 -- at the end of Enemy:init and every frame) set attack_range from
 -- base_attack_range, which enemies did not have, so the range its shot
--- checked was 0.   lua tests/small_archer_shoots.lua
+-- checked was 0. The pulsar (level 2) too: an emerged one parks, volleys
+-- along the compass once settled, and its shots go with the wave.
+--   lua tests/small_archer_shoots.lua
 unpack = unpack or table.unpack
 math.atan2 = math.atan2 or math.atan
 loadstring = loadstring or load
@@ -153,5 +155,38 @@ for _, t in ipairs({'archer', 'big_goblin_archer'}) do
   local a = Enemy{type = t, group = arena.main, x = troop.x - 100, y = troop.y, level = 3, data = {}}
   check(a.attack_range and a.attack_range >= 100 and a.attack_options[1].viable() == troop, t .. ': its range survives Enemy:init and a troop 100 px away is a target')
 end
+
+-- the pulsar (level 2): one that came up on the stage parks where it rose
+-- (no move), fires its four-way volley once it has settled, along the
+-- compass (cardinals, then diagonals), and its shots go with the wave
+dofile('enemies/regular/orb.lua')
+dofile('enemies/regular/pulsar.lua')
+Helper.Target.get_random_enemy = function() return troop end
+arena.main.objects = {}
+arena.spawn_epoch = 0
+local pu = Enemy{type = 'pulsar', group = arena.main, x = 100, y = 80, level = 2, data = {}, emerged = true}
+check(pu.moves_left == 0 and pu.park_point.x == 100 and pu.park_point.y == 80, 'an emerged pulsar parks where it rose, with no move to make')
+pu:set_attack_cooldown_timer(EMERGE_SETTLE)
+tick(math.floor(EMERGE_SETTLE * 60) - 2)
+check(#projectiles() == 0, 'no volley before it has settled')
+waited = 0
+while #projectiles() == 0 and waited < 120 do tick(1); waited = waited + 1 end
+local volley = projectiles()
+check(#volley == 4, 'then a volley of four (' .. #volley .. ', ' .. waited / 60 .. ' s after settling)')
+local angles = {}
+for _, q in ipairs(volley) do angles[#angles + 1] = math.floor(math.deg(q.r) + 0.5) % 360 end
+table.sort(angles)
+check(table.concat(angles, ',') == '0,90,180,270', 'along the cardinals: ' .. table.concat(angles, ','))
+check(pu.x == 100 and pu.y == 80, 'it has not moved')
+tick(60 * 4)
+local second = {}
+for _, q in ipairs(projectiles()) do
+  local d = math.floor(math.deg(q.r) + 0.5) % 360
+  if d % 90 ~= 0 then second[#second + 1] = d end
+end
+check(#second == 4, 'the next volley on the diagonals (' .. #second .. ')')
+arena.spawn_epoch = arena.spawn_epoch + 1
+tick(1)
+check(#projectiles() == 0, 'a blast takes every pulsar shot in the air away')
 
 print('small_archer_shoots: ' .. passed .. ' checks passed')

@@ -60,6 +60,9 @@ function Team:set_troop_data(data)
 end
 
 function Team:add_troop(x, y)
+  -- with TROOP_COLLISION a new troop (a spawn, a revive) is placed clear of
+  -- its teammates' bodies
+  if TROOP_COLLISION then x, y = Troop_Free_Spot(self.troops, x, y) end
   self.troop_data.x = x
   self.troop_data.y = y
   local troop = Create_Troop(self.troop_data)

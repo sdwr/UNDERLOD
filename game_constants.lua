@@ -328,6 +328,37 @@ TROOP_SEPARATION_WEIGHT = 1
 TROOP_SEPARATION_RADIUS_SAME_TEAM = 4
 TROOP_SEPARATION_WEIGHT_SAME_TEAM = 2
 
+-- Troops of a team collide with each other (Troop:add_body_fixture): round
+-- bodies that cannot overlap, so a group packs round the point it is sent
+-- to and bumps on turns. false: troops pass through each other, as before.
+TROOP_COLLISION = true
+-- The round body's radius: half the drawn body (about 6.6 px across).
+TROOP_BODY_RADIUS = 3.3
+-- No friction between bodies, so troops slide round each other instead of
+-- catching; no bounce.
+TROOP_BODY_FRICTION = 0
+TROOP_BODY_RESTITUTION = 0
+-- Bodies closer than two radii and this (px) count as touching (a packed
+-- group round a rally point stops as one: Troop:rally_point_reached).
+TROOP_BODY_TOUCH = 1
+-- A troop following the cursor counts as there within this many px of it,
+-- or touching a teammate that is; it then brakes with this weight (the
+-- idle brake is TROOP_IDLE_BRAKE_WEIGHT) to stop packed round the cursor.
+TROOP_CURSOR_REACHED = 10
+TROOP_SETTLE_BRAKE_WEIGHT = 6
+-- Whether troops brake to a halt on reaching the cursor while the mouse is
+-- still held. Off: they keep drifting and milling round it as they always
+-- did (they just cannot overlap now); they stop when the button is let go.
+TROOP_SETTLE_AT_CURSOR = false
+-- How troops come up to a held cursor. The seek asks for a speed of
+-- distance / (TROOP_FOLLOW_ARRIVE x 0.08), capped at walking speed: at 4
+-- they start slowing 32 px out (25 px/s at 8 px), at 2.2 about 18 px out
+-- (45 px/s at 8 px), where the old 1.1 only
+-- slowed inside 9 px and they sailed about 50 px past. Bigger is gentler
+-- and earlier. Inside TROOP_FOLLOW_DEAD_ZONE px they stop steering.
+TROOP_FOLLOW_ARRIVE = 2.2
+TROOP_FOLLOW_DEAD_ZONE = 4
+
 TROOP_COHESION_MIN_DISTANCE = 2
 TROOP_COHESION_WEIGHT = 2
 

@@ -3,8 +3,10 @@
 -- fixed compass axes - cardinals, then diagonals, alternating. Reuses orb's
 -- OrbBurst: with projectile_count = 4 each burst advances spin_angle by pi/4,
 -- which IS the cardinal/diagonal alternation. 4x tank hp (see
--- enemy_type_to_stats). One spawns per configured level via a scheduled
--- special event (see LEVEL_SPAWN_POOLS).
+-- enemy_type_to_stats). Level 2 introduces it, one alive at a time through
+-- a director slot (LEVEL_SPAWN_POOLS[2]); it comes up on the stage. Its
+-- shots are EnemyProjectiles, so they go with their wave
+-- (Enemy_Projectile_Wave_Over).
 
 local fns = {}
 
@@ -61,7 +63,10 @@ fns['init_enemy'] = function(self)
   self.spin_speed = math.pi * 0.4
 
   -- One positioning move, then stationary compass turret (same as orb).
-  self.moves_left = 1
+  -- One that came up on the stage is already where it parks: no move (as
+  -- the small archer), so it parks (static) at once and its first action
+  -- is a volley once it has settled.
+  self.moves_left = self.emerged and 0 or 1
   self.custom_action_selector = function(self, viable_attacks, viable_movements)
     if self.attack_cooldown_timer > 0 then return 'retry', nil end
     if self.moves_left > 0 then

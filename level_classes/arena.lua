@@ -169,7 +169,10 @@ end
 
 function Arena:init_physics()
   self.floor = Group()
-  self.main = Group():set_as_physics_world(32, 0, 0, {'troop', 'enemy', 'projectile', 'enemy_projectile', 'force_field', 'ghost', 'effect', 'door'})
+  local tags = {'troop', 'enemy', 'projectile', 'enemy_projectile', 'force_field', 'ghost', 'effect', 'door'}
+  -- troops' round bodies (TROOP_COLLISION): they collide with each other only
+  if TROOP_COLLISION then table.insert(tags, 'troop_body') end
+  self.main = Group():set_as_physics_world(32, 0, 0, tags)
   self.post_main = Group()
   self.effects = Group()
   self.effects:set_custom_draw_list(main_after_characters)
@@ -217,6 +220,12 @@ function Arena:init_physics()
   self.main:disable_collision_between('door', 'effect')
   self.main:disable_collision_between('door', 'force_field')
 
+
+  if TROOP_COLLISION then
+    for _, tag in ipairs(self.main.tags) do
+      if tag ~= 'troop_body' then self.main:disable_collision_between('troop_body', tag) end
+    end
+  end
 
   self.main:enable_trigger_between('projectile', 'enemy')
   self.main:enable_trigger_between('troop', 'enemy_projectile')
