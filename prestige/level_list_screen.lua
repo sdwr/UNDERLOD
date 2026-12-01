@@ -57,6 +57,9 @@ function LevelListScreen:on_enter(from)
   -- how the last run ended, said once
   self.result = Prestige.last_result
   Prestige.last_result = nil
+  -- the points the run just earned, shown rising off the count once
+  local tally = type(self.result) == 'table' and self.result.tally
+  self.points_gained = type(tally) == 'table' and type(tally.points) == 'number' and tally.points or 0
   -- a change to the tree is saved at once (with the save's state), and the
   -- selection with it
   self.tree = TreeView{on_change = function() Prestige.save(); self:save_run() end}
@@ -299,6 +302,22 @@ function LevelListScreen:update(dt)
 end
 
 -- ---------------------------------------------------------------- drawing (window pixels)
+-- '+N points' over the count, after a run that earned some: a burst of
+-- light and the words rising and fading, once, as the page opens
+local GAIN_START, GAIN_TIME = 0.35, 1.8
+function LevelListScreen:draw_points_gained(cx, cy, nf, u)
+  local n = self.points_gained or 0
+  if n <= 0 or not (UI.menu_fx and UI.menu_fx()) then return end
+  local p = ((self.time or 0) - GAIN_START) / GAIN_TIME
+  if p < 0 or p >= 1 then return end
+  local burst = math.min(1, p*4)
+  graphics.gradient_circle(cx, cy, nf.h*(0.9 + 1.4*burst), ink(INK.hot, 0.45*(1 - burst)), ink(INK.hot, 0))
+  local a = p < 0.1 and p/0.1 or (p > 0.7 and (1 - p)/0.3 or 1)
+  local f = font('bold', 15*u)
+  local text = '+' .. n .. (n == 1 and ' point' or ' points')
+  write(text, f, cx, cy - nf.h*0.9 - 22*u*(1 - (1 - p)*(1 - p)) - f.h, ink(INK.hot, a), 'center')
+end
+
 -- the line under the title: how the last run ended, or what to do
 function LevelListScreen:note()
   local r = self.result
@@ -476,6 +495,7 @@ function LevelListScreen:draw_panel(L, up)
   graphics.gradient_circle(px + nf:get_text_width(count)/2, mid, nf.h*0.9, ink(INK.hot, 0.16*up), ink(INK.hot, 0))
   write(count, nf, px, L.points_y, ink(INK.hot, up))
   write(rest, tf, px + nf:get_text_width(count), mid - tf.h/2 + 1*u, ink(INK.dim, up))
+  self:draw_points_gained(px + nf:get_text_width(count)/2, mid, nf, u)
   local _, into, cost = Prestige.bars(Prestige.xp())
   local label = math.floor(into) .. ' / ' .. math.floor(cost + 0.5) .. ' xp'
   local barx = px + nf:get_text_width(count) + tf:get_text_width(rest) + 16*u

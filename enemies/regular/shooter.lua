@@ -101,6 +101,8 @@ end
 
 
 function EnemyProjectile:draw()
+  -- the sprayer's shots: outlined, with a short trail (vfx/vfx.lua)
+  if self.source == 'sprayer' and VFX and VFX.draw_spray_shot and VFX.draw_spray_shot(self) then return end
   graphics.push(self.x, self.y, self.r)
   graphics.rectangle(self.x, self.y, self.shape.w, self.shape.h, 2, 2, self.color)
   graphics.pop()

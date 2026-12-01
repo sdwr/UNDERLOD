@@ -121,11 +121,13 @@ function CoreParticle:update(dt)
     local step = self.speed*dt
     if d <= step or Prestige.pickup_reached(self.x, self.y, target) then
       self.x, self.y = target.x, target.y
+      self.vfx_troop = target
       self:collect()
       return
     end
     self.x = self.x + dx/d*step
     self.y = self.y + dy/d*step
+    if VFX and VFX.core_trail_push then VFX.core_trail_push(self) end
   end
 end
 
@@ -152,6 +154,7 @@ function CoreParticle:collect()
   local quota = arena.spawn_manager.core_quota
   local volume, bright = Prestige.pickup_volumes(arena.wave_cores, quota)
   play_pickup_sound(Prestige.pickup_pitch(arena.wave_cores, quota), volume, bright)
+  if VFX and VFX.core_pop then VFX.core_pop(arena, self.x, self.y, self.vfx_troop, quota and quota > 0 and arena.wave_cores / quota or 0) end
   if arena.effects then
     local fill = core_colors()
     for i = 1, 2 do
@@ -161,6 +164,7 @@ function CoreParticle:collect()
 end
 
 function CoreParticle:draw()
+  if self.vtn and VFX and VFX.draw_core_trail then VFX.draw_core_trail(self) end
   local fill, edge = core_colors()
   local x, y, r = self.x, self.y - self.z, self.size
   graphics.push(x, y, 0, self.spring.x, self.spring.x)
@@ -231,6 +235,7 @@ function WaveBlast:init(args)
   self.fill_color = Color(0.66, 0.42, 1, 0.2)
   self.flash_color = Color(1, 1, 1, 0.3)
   self.screen_x, self.screen_y = ox + gw/2, oy + gh/2
+  if VFX and VFX.blast_started then VFX.blast_started(self) end
 end
 
 function WaveBlast:sweep(r)
@@ -239,6 +244,8 @@ function WaveBlast:sweep(r)
   for _, e in ipairs(arena.main:get_objects_by_classes(main.current.enemies) or {}) do
     if e and not e.dead and e.x and e.y and (not r or (e.x - self.x)^2 + (e.y - self.y)^2 <= r*r) then
       e.no_core_drop = true
+      -- where the blast came from, for the dissolve (vfx/vfx.lua)
+      e.vfx_blast_x, e.vfx_blast_y = self.x, self.y
       if e.die then e:die() end
     end
   end
@@ -275,4 +282,5 @@ function WaveBlast:draw()
   graphics.circle(self.x, self.y, self.r, self.fill_color)
   self.ring_color.a = 1 - 0.6*p
   graphics.circle(self.x, self.y, self.r, self.ring_color, 1 + 3*(1 - p))
+  if VFX and VFX.draw_blast_extra then VFX.draw_blast_extra(self, p) end
 end

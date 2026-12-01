@@ -284,6 +284,7 @@ function Arcspread:create_arcs()
         duration = self.duration,
         grow = self.grow,
         targets_hit = band_hits,
+        lead = (j == 0),
       }
     end
   end
@@ -393,6 +394,8 @@ end
 function DamageArc:draw()
   graphics.push(self.x, self.y, 0, self.spring.x, self.spring.x)
   graphics.arc( 'open', self.x, self.y, self.radius, self.angle, self.angle + self.width, self.color, 1)
+  -- an arcspread band's leading arc, brightened (vfx/vfx.lua)
+  if self.lead and VFX and VFX.draw_arc_edge then VFX.draw_arc_edge(self) end
   graphics.pop()
 end
 

@@ -35,6 +35,11 @@ for place = 2, #PRESTIGE_LEVELS do PRESTIGE_LEVEL_UNLOCK[place] = place - 1 end
 -- in the same places (PRESTIGE_OLD_SAVE_KEEP); the rest are dropped, as is
 -- its saved run.
 PRESTIGE_SAVE_LAYOUT = 2
+-- Every level open from the start, whatever has been cleared (for trying
+-- levels out). false puts the unlock chain back: each level opened by
+-- clearing the one before. Clears, first-clear bonuses and XP are
+-- unaffected either way.
+PRESTIGE_ALL_LEVELS_OPEN = true
 PRESTIGE_OLD_SAVE_KEEP = {1, 2, 3}
 -- Waves in a level. A boss level is one wave.
 PRESTIGE_LEVEL_WAVES = 3
@@ -1069,6 +1074,7 @@ function Prestige.cleared(level) return Prestige.progress().cleared[level] == tr
 -- cleared (PRESTIGE_LEVEL_UNLOCK).
 function Prestige.level_open(level)
   if not Prestige.level_index(level) then return false end
+  if PRESTIGE_ALL_LEVELS_OPEN then return true end
   local need = Prestige.level_requires(level)
   return need == nil or Prestige.cleared(need)
 end
@@ -1475,6 +1481,8 @@ function Prestige.draw_focus(enemy)
   end
   local shape = enemy.shape
   local size = (shape and (shape.h or shape.w or (shape.rs and shape.rs*2))) or 8
+  -- a ring round it instead of the pips (vfx/vfx.lua), when on
+  if VFX and VFX.draw_focus_ring and VFX.draw_focus_ring(enemy, stacks, size) then return end
   local y = enemy.y - size/2 - 4
   local x = enemy.x - (stacks - 1)*FOCUS_PIP_GAP/2
   local color = orange[0]

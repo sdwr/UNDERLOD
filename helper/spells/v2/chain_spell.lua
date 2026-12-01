@@ -188,6 +188,8 @@ function ChainLightning:init(args)
     -- on_bounce: This function creates the visual and audio effects between targets.
     on_bounce = function(spell, from_target, to_target)
       spark2:play{pitch = random:float(0.8, 1.2), volume = 0.2}
+      -- a jagged bolt (vfx/vfx.lua) in place of the straight line, when on
+      if VFX and VFX.chain_bolt and VFX.chain_bolt(from_target, to_target, self.color) then return end
       -- The LightningLine effect is a separate, temporary object.
       LightningLine{
         group = main.current.effects,
@@ -253,6 +255,7 @@ function ChainHeal:init(args)
       else
         target.hp = math.min(target.max_hp, target.hp + self.heal_amount)
       end
+      if VFX and VFX.heal_burst then VFX.heal_burst(target) end
     end,
 
     -- on_bounce: This function creates the visual and audio effects.

@@ -940,6 +940,35 @@ cast and a 0.45 s cooldown), 100 px/s (`TROOP_MS`) and a range of 95
 (`TROOP_ARCHER_RANGE`). The arrow is a homing projectile (`ArrowProjectile`);
 Multi-Shot fires two more arrows at angles (Volley makes them 50%).
 
+### Visual effects
+
+Everything is in `vfx/vfx.lua` (required from `main.lua`), behind one table of switches. Turn one effect off with one line, for example `VFX.deaths = false`, or all of them with `VFX.on = false`. Every hook in the game code checks `VFX` first, so with a switch off (or the file not loaded) the game draws exactly as before. A hook that errors is caught, prints `[vfx] ...` once, and turns its own switch off. Effects use their own random numbers, never `random` or `math.random`, so they cannot change what the game rolls.
+
+| Switch | What it is | Where it hooks |
+| --- | --- | --- |
+| `cores` | a short trail on a core flying to a troop; a pop where it lands (white flash, ring, sparks that burst out and curve back into the troop); the core bar flashes and bumps when a core lands, harder near the quota | `CoreParticle:update/collect/draw` (prestige/core_particle.lua), `ProgressBar:update_cores`, `ProgressBarSegment:draw` (ui/progress_bar.lua) |
+| `deaths` | a burst in the enemy's colour (white-hot flash, ring, sparks cooling to its colour), bigger for bigger bodies | `Enemy:die` (enemies/enemy.lua), after the kill counting and core drops |
+| `splats` | a dark splat on the floor where an enemy died, fading over `VFX.splat_seconds` | the same; drawn in the ground pass under the units |
+| `dissolve` | enemies killed by the wave-end blast break into bits blown away from the blast | `WaveBlast:sweep` marks them (`vfx_blast_x/y`), `Enemy:die` dissolves them |
+| `arrivals` | cracks spreading from an emerge telegraph as it fills, left as a fading scar; a grit and dust ring when it breaks, sized by `Emerge_Radius`; the seven types with no `draw_body` rise as a dark silhouette in their colour instead of a plain box | `EmergeMarker:init/update/draw_ground`, `EmergeMarker.plain_body` (spawns/spawnmanager.lua) |
+| `miniboss_arrival` | a miniboss's telegraph gets bigger cracks, the screen darkens round the edges until it is up, a red flash and a camera shake (`VFX.shake`, `VFX.miniboss_shake`) when it breaks out | the same, for the marker with `no_body` |
+| `blast` | a white flash as the wave-end blast goes off, a ripple on the floor following its ring, an inner trailing ring (its sound is untouched) | `WaveBlast:init/draw` |
+| `sprayer_shots` | the sprayer's shots get a dark outline and a short trail (other shooters' shots look as before) | `EnemyProjectile:draw` when `source == 'sprayer'` (enemies/regular/shooter.lua) |
+| `arc_edges` | an arcspread band's leading arc gets a soft glow and a bright edge | `DamageArc:draw`, for the arcs `Arcspread:create_arcs` marks `lead` (helper/spells/v2/instants.lua) |
+| `focus_ring` | Focus marks as a thin orange ring round the enemy: its arc is the marks against the most a troop can lay (4, or 8 with Deep focus), blinking as they run out (instead of the 1-px pips) | `Prestige.draw_focus` (prestige/prestige.lua) |
+| `frost_nova` | a white flash, an air ring and a ring racing over the floor, ice shards and flakes, frost left on the floor | `Proc_Frostnova:cast` (procs/procs.lua) |
+| `storm` | chain lightning as a jagged bolt struck anew 30 times a second, outlined, with a splash where it lands (replaces the straight `LightningLine`) | `ChainLightning`'s `on_bounce` (helper/spells/v2/chain_spell.lua) |
+| `mend` | outlined green crosses pop in and rise off a healed troop, with sparkles and a ring at its feet | `ChainHeal`'s `on_hit` |
+| `floor` | a flagstone floor over the level background, its pattern and tint by band (1-5, 6-10, 11-15, 16-20; the boss levels redder), seeded by the level so it is stable, with a darker strip round the screen's edges; low contrast; drawn once per level to a canvas (drawn directly if a canvas fails) | `shared_draw` (shared.lua), in the background canvas |
+| `floor_motes` | a dozen slow motes over the floor (embers rising on 16-20) | the same |
+| `menus` | the level screen shows '+N points' rising off the points after a run that earned some; in the tree a held notable has a soft breathing glow, and a pulse runs along the links into a node when it is bought | `LevelListScreen:draw_panel`, `TreeView:draw_node/draw_links/click_node` |
+
+Caps: at most `VFX.max_particles` (300) short particles per arena, and per kind `VFX.caps` (sparks 120, core sparks 60, blast bits 160, bolts 10, crosses 30, shards 40, ...); at most `VFX.max_ground` (60) floor decals per arena, per kind `VFX.ground_caps` (splats 40, scars 10, ripples 3, frost 3; a full kind replaces its oldest). The particles live in one list per arena (`VFXLayer` in its effects group, `VFXGround` in its main group for the ground pass) and are reused from a pool, so nothing is made per enemy per frame; both go with the arena. Tunables beside the switches: `splat_seconds`, `scar_seconds`, `spray_trail`, `miniboss_shake`, `floor_contrast`, `floor_motes_count`.
+
+The looks and timings are ported from Sprite Fusion's open pixel-art VFX library (MIT), scaled down for the 480x270 canvas and drawn with the engine's primitives: `pickup` (cores), `impact` (deaths), `ice` nova (Frost Nova), `lightning` arc (Storm), `heal` (Mend). The emerge cracks, the dissolve, the blast's ripple, the floor and the menu touches are this game's own.
+
+`tests/vfx_smoke.lua` makes, runs and draws every effect with checked stub graphics: switches on and off, caps, nil and zero arguments, no arena, a dead arena, a moved-on wave, errors, and the floor with and without canvases.
+
 ### Dev notes at
 design doc:
 https://docs.google.com/document/d/1h1HBBKpgfyQK8WC4L8NUQqK6oAXedDW6Qe8LG5zbEEI/edit

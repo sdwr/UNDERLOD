@@ -96,6 +96,9 @@ function shared_draw(draw_action)
     star_group:draw()
   end)
 
+  -- the arena floor (vfx/vfx.lua) is rendered to its own canvas first
+  if VFX and VFX.prepare_floor then VFX.prepare_floor() end
+
   background_canvas:draw_to(function()
     camera:attach()
     -- In combat: use the level background image. Elsewhere (menu, buy screen):
@@ -105,6 +108,7 @@ function shared_draw(draw_action)
       local sx_bg = gw / level_background_image.w
       local sy_bg = gh / level_background_image.h
       level_background_image:draw(gw/2, gh/2, 0, sx_bg, sy_bg)
+      if VFX and VFX.draw_floor then VFX.draw_floor() end
     else
       for i = 1, 64 do
         for j = 1, 18 do

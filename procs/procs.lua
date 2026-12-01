@@ -2230,6 +2230,7 @@ function Proc_Frostnova:cast()
         is_troop = true,
         floor_effect = 'frostnova',
     }
+    if VFX and VFX.frost_nova_cast then VFX.frost_nova_cast(self.center_x, self.center_y, total_radius) end
 
     -- Apply chill directly so the slow lands even when the damage-side path
     -- (apply_hit) bails out for an enemy (offscreen, push-invulnerable, etc).

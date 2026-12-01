@@ -132,8 +132,14 @@ local function keyframes(frames, p)
 end
 local GLOW_KEYS = {{0, 1}, {0.2, 1.32}, {0.46, 1}, {0.68, 1.2}, {1, 1}}
 
+-- the menus' small effects (vfx/vfx.lua): on unless VFX.menus is off
+local LINK_PULSE = 0.45
+local function menu_fx()
+  return not VFX or (VFX.on and VFX.menus and true or false)
+end
+
 -- what the level list and the tree view are drawn with
-PrestigeUI = {INK = INK, ink = ink, mix = mix, readable = readable, font = font, write = write, gradient = vertical_gradient}
+PrestigeUI = {menu_fx = menu_fx, INK = INK, ink = ink, mix = mix, readable = readable, font = font, write = write, gradient = vertical_gradient}
 
 -- the point mark: a small violet diamond
 function PrestigeUI.point_mark(x, y, r, a)
@@ -308,6 +314,8 @@ function TreeView:click_node(node)
   if Prestige.buy(id) then
     PrestigeAudio.play(node.shape == 'bead' and 'node' or 'nodeBig')
     self.pulse[id] = self.time
+    -- a pulse runs in along the links from its held neighbours
+    self.link_pulse = {id = id, at = self.time}
     self:changed()
     return
   end
@@ -426,6 +434,20 @@ function TreeView:draw_links()
           if on then
             graphics.line(x1, y1, x2, y2, ink(color, 0.22*la), 11)
             graphics.line(x1, y1, x2, y2, ink(color, la, glow), 4)
+            local lp = self.link_pulse
+            if lp and (lp.id == node.id or lp.id == link) and menu_fx() then
+              local p = (self.time - lp.at) / LINK_PULSE
+              if p >= 0 and p < 1 then
+                -- from the held end to the bought one
+                local sx_, sy_, ex, ey = x1, y1, x2, y2
+                if lp.id == link then sx_, sy_, ex, ey = x2, y2, x1, y1 end
+                local e = 1 - (1 - p)*(1 - p)
+                local px, py = sx_ + (ex - sx_)*e, sy_ + (ey - sy_)*e
+                graphics.line(sx_, sy_, px, py, ink(color, 0.5*(1 - p)*la, 1.6), 6)
+                graphics.gradient_circle(px, py, 9, ink(color, 0.9*(1 - p)*la, 1.5), ink(color, 0))
+                graphics.circle(px, py, 2.5, ink(INK.white, (1 - p)*la))
+              end
+            end
           elseif next_up then
             dashed(x1, y1, x2, y2, 3, 6, self.time*18/1.1, ink(color, 0.55*la, glow), 3)
           else
@@ -472,6 +494,11 @@ function TreeView:draw_node(node)
   if pulsed and self.time - pulsed < 0.35 then scale = 1 + 0.28*math.sin(math.pi*(self.time - pulsed)/0.35) end
   local beat = 0.5 - 0.5*math.cos(self.time * 2*math.pi / 1.3)
 
+  -- a held notable's soft glow in its colour, breathing slowly
+  if held and big and menu_fx() then
+    local breathe = 0.5 + 0.5*math.sin(self.time*2.4 + node.x*0.05)
+    graphics.gradient_circle(x, y, (R + 16 + 4*breathe)*scale, ink(color, (0.12 + 0.08*breathe)*a), ink(color, 0))
+  end
   -- the light round it: steady when held, breathing when it can be bought
   if held then
     graphics.gradient_circle(x, y, (R + 9)*scale, ink(color, 0.5*a, glow), ink(color, 0))

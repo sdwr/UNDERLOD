@@ -93,6 +93,7 @@ function ProgressBar:update_cores(dt)
   end
   self.core_shown = (self.core_shown or 0) + (share - (self.core_shown or 0)) * math.min(1, (dt or 0) * 12)
   seg.progress = self.core_shown * seg.max_progress
+  if VFX and VFX.bar_update and hud and hud.mode == 'cores' then VFX.bar_update(self, dt) end
 end
 
 function ProgressBar:begin_fade_in()
@@ -263,6 +264,9 @@ function ProgressBarSegment:draw()
         new_center_x, self.y, width, self.shape.h, 
         4, 4, self.segment_color
       )
+    end
+    if self.parent and self.parent.vfx_pulse and VFX and VFX.draw_bar_pulse then
+      VFX.draw_bar_pulse(self, progressPct, width, new_center_x)
     end
   graphics.pop()
 end

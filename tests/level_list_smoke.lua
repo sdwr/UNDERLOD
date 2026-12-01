@@ -125,6 +125,10 @@ SCALED_ENEMY_HP = function(level, base) return base end
 dofile('items/constants.lua')
 dofile('items/items_v2.lua')
 dofile('prestige/prestige.lua')
+-- the unlock chain is what is tested here; the game may ship with every
+-- level open (PRESTIGE_ALL_LEVELS_OPEN)
+local ALL_LEVELS_OPEN_SHIPPED = PRESTIGE_ALL_LEVELS_OPEN
+PRESTIGE_ALL_LEVELS_OPEN = false
 dofile('prestige/prestige_audio.lua')
 dofile('prestige/svg_path.lua')
 local real_play = PrestigeAudio.play

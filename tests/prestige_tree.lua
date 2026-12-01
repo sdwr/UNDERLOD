@@ -10,6 +10,10 @@ dofile('combat_stats/combat_stats.lua')
 dofile('spawns/levelmanager.lua')
 local authored_dmg = SCALED_ENEMY_DAMAGE
 dofile('prestige/prestige.lua')
+-- the unlock chain is what is tested here; the game may ship with every
+-- level open (PRESTIGE_ALL_LEVELS_OPEN)
+local ALL_LEVELS_OPEN_SHIPPED = PRESTIGE_ALL_LEVELS_OPEN
+PRESTIGE_ALL_LEVELS_OPEN = false
 dofile('prestige/svg_path.lua')
 
 local passed = 0
@@ -916,6 +920,19 @@ do
   ORBITAL_DAMAGE, TURRET_DAMAGE, SHOCK_PROC_DAMAGE = nil, nil, nil
   Prestige.install_tuning()
   check(UNIT_LEVEL_TO_NUMBER_OF_TROOPS[1] == 3 and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[2] == 4 and UNIT_LEVEL_TO_NUMBER_OF_TROOPS[3] == 5, 'troops by level are left as the game has them')
+end
+
+-- every level open: the switch opens them all without clearing any
+do
+  state = {}
+  PRESTIGE_ALL_LEVELS_OPEN = true
+  for _, level in ipairs(PRESTIGE_LEVELS) do
+    check(Prestige.level_open(level) and Prestige.level_state(level) == 'open' and not Prestige.cleared(level), 'level ' .. level .. ' is open and not cleared with every level open')
+  end
+  check(not Prestige.level_open(999), 'a level that is not in the grid stays shut')
+  PRESTIGE_ALL_LEVELS_OPEN = false
+  check(Prestige.level_open(PRESTIGE_LEVELS[1]) and not Prestige.level_open(PRESTIGE_LEVELS[2]), 'and with it off the chain is back')
+  check(ALL_LEVELS_OPEN_SHIPPED == true, 'the game ships with every level open for now')
 end
 
 print('prestige_tree: ' .. passed .. ' checks passed')

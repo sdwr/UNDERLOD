@@ -1436,10 +1436,13 @@ function EmergeMarker:init(args)
   -- the type's colour (enemy_to_color), else the laser's blue
   local base = self.color or (enemy_to_color and enemy_to_color[self.enemy_type]) or (blue and blue[0])
   self.color = base and base:clone() or Color(0.4, 0.6, 1, 1)
+  -- ground cracks, and a miniboss's darkening (vfx/vfx.lua)
+  if VFX and VFX.emerge_init then VFX.emerge_init(self) end
 end
 
 -- a body for a type without a draw_body of its own: a rounded box its size
 function EmergeMarker.plain_body(self, color)
+  if VFX and VFX.emerge_body and VFX.emerge_body(self, color) then return end
   graphics.rectangle(self.x, self.y, self.body_w or 14, self.body_h or 14, 3, 3, color)
 end
 
@@ -1474,6 +1477,7 @@ function EmergeMarker:update(dt)
   if before < EMERGE_TELEGRAPH and self.elapsed >= EMERGE_TELEGRAPH then
     -- breaks the ground: a burst of grit and the stomp's impact sound
     if earth2 then earth2:play{pitch = random:float(1.1, 1.3), volume = 0.35} end
+    if VFX and VFX.emerge_break then VFX.emerge_break(self) end
     if HitParticle and self.arena.effects then
       for _ = 1, 6 do
         HitParticle{group = self.arena.effects, x = self.x, y = self.y, color = self.color,
@@ -1501,6 +1505,7 @@ function EmergeMarker:draw_ground()
   graphics.circle(self.x, self.y, self.rs * progress, fill)
   local rim = self.color:clone(); rim.a = 0.5 + 0.4 * progress
   graphics.circle(self.x, self.y, self.rs * pulse, rim, 1 + progress)
+  if self.vfx_cracks and VFX and VFX.draw_emerge_cracks then VFX.draw_emerge_cracks(self, progress) end
 end
 
 -- the rise: the enemy's own body, growing and fading in
